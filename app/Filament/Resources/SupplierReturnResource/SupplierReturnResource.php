@@ -31,9 +31,11 @@ class SupplierReturnResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $openCount = SupplierReturn::whereIn('status', ['pending', 'dispatched'])->count();
+        return \Illuminate\Support\Facades\Cache::remember('nav_badge_supplier_returns', 60, function () {
+            $openCount = SupplierReturn::whereIn('status', ['pending', 'dispatched'])->count();
 
-        return $openCount > 0 ? (string) $openCount : null;
+            return $openCount > 0 ? (string) $openCount : null;
+        });
     }
 
     public static function getNavigationBadgeColor(): ?string

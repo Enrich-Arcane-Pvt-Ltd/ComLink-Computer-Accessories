@@ -4,14 +4,21 @@ namespace App\Filament\Resources\ProductResource\Tables;
 
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Support\Facades\Cache;
 
 class ProductTable
 {
     public static function table(Table $table): Table
     {
-        \App\Models\Product::syncAllProductAvailableQuantities();
+        // Throttle full catalog quantity sync (once every 5 minutes) instead of every table render
+        Cache::remember('products_qty_synced_at', 300, function () {
+            \App\Models\Product::syncAllProductAvailableQuantities();
+
+            return true;
+        });
 
         return $table
+            ->paginated([10, 25, 50])
             ->modifyQueryUsing(fn ($query) => $query->with(['supplier', 'brand', 'categories', 'latestGrnItem', 'variants']))
             ->columns([
                 Tables\Columns\TextColumn::make('index')
@@ -61,11 +68,11 @@ class ProductTable
             ->filters([
                 Tables\Filters\SelectFilter::make('supplier')
                     ->relationship('supplier', 'name')
-                    ->preload(),
+                    ->searchable(),
 
                 Tables\Filters\SelectFilter::make('brand')
                     ->relationship('brand', 'name')
-                    ->preload(),
+                    ->searchable(),
 
                 Tables\Filters\SelectFilter::make('condition')
                     ->options([

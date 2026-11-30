@@ -36,12 +36,14 @@ class DamagedStockResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $pendingCount = CustomerReturnItem::where('condition', 'damaged')
-            ->where('resolution_status', 'in_damaged_stock')
-            ->whereHas('customerReturn', fn ($q) => $q->where('status', 'approved'))
-            ->sum('quantity');
+        return \Illuminate\Support\Facades\Cache::remember('nav_badge_damaged_stock', 60, function () {
+            $pendingCount = CustomerReturnItem::where('condition', 'damaged')
+                ->where('resolution_status', 'in_damaged_stock')
+                ->whereHas('customerReturn', fn ($q) => $q->where('status', 'approved'))
+                ->sum('quantity');
 
-        return $pendingCount > 0 ? (string) $pendingCount : null;
+            return $pendingCount > 0 ? (string) $pendingCount : null;
+        });
     }
 
     public static function getNavigationBadgeColor(): ?string

@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\GalleryItem;
 use App\Models\Slide;
 use App\Models\Testimonial;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -17,6 +18,15 @@ class HomeController extends Controller
      * Method index
      */
     public function index(): Response
+    {
+        $homeData = Cache::remember('home_page_data', 300, function () {
+            return $this->buildHomeData();
+        });
+
+        return Inertia::render('Home/Index', $homeData);
+    }
+
+    private function buildHomeData(): array
     {
 
         // Pre-fetch visible product associations so counts precisely reflect visible catalog products
@@ -158,7 +168,7 @@ class HomeController extends Controller
             })
             ->toArray();
 
-        return Inertia::render('Home/Index', [
+        return [
             'title' => 'Home - ComLink Computer Accessories',
             'categories' => $categories,
             'products' => $newestProducts,
@@ -167,6 +177,6 @@ class HomeController extends Controller
             'testimonials' => $testimonials,
             'slides' => $heroSlides,
             'instagramImages' => $instagramImages,
-        ]);
+        ];
     }
 }
