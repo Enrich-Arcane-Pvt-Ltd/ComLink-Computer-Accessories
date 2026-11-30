@@ -35,19 +35,23 @@ class CustomerReturnResource extends Resource
 
     public static function getNavigationBadge(): ?string
     {
-        $pendingCount = CustomerReturn::where('status', 'pending')->count();
-        if ($pendingCount > 0) {
-            return (string) $pendingCount;
-        }
+        return \Illuminate\Support\Facades\Cache::remember('nav_badge_customer_returns', 60, function () {
+            $pendingCount = CustomerReturn::where('status', 'pending')->count();
+            if ($pendingCount > 0) {
+                return (string) $pendingCount;
+            }
 
-        $approvedCount = CustomerReturn::where('status', 'approved')->count();
+            $approvedCount = CustomerReturn::where('status', 'approved')->count();
 
-        return $approvedCount > 0 ? (string) $approvedCount : null;
+            return $approvedCount > 0 ? (string) $approvedCount : null;
+        });
     }
 
     public static function getNavigationBadgeColor(): ?string
     {
-        return CustomerReturn::where('status', 'pending')->exists() ? 'danger' : 'warning';
+        return \Illuminate\Support\Facades\Cache::remember('nav_badge_customer_returns_color', 60, function () {
+            return CustomerReturn::where('status', 'pending')->exists() ? 'danger' : 'warning';
+        });
     }
 
     public static function form(Form $form): Form

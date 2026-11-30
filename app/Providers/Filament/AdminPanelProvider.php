@@ -29,6 +29,7 @@ class AdminPanelProvider extends PanelProvider
             ->default()
             ->id('admin')
             ->path('admin')
+            ->spa()
             ->maxContentWidth(MaxWidth::Full)
             // ->login()
             // ->login(Login::class)

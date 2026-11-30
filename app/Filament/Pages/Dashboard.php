@@ -96,13 +96,27 @@ class Dashboard extends BaseDashboard
      */
     protected function getViewData(): array
     {
+        $baseline = \Illuminate\Support\Facades\Cache::remember('admin_dashboard_baseline', 120, function () {
+            $baselineProfitLoss = app(\App\Services\ProfitLossAnalysisService::class)->calculate();
+
+            return [
+                'categoriesCount' => Category::whereNull('parent_id')->count(),
+                'subCategoriesCount' => Category::whereNotNull('parent_id')->count(),
+                'productsCount' => Product::count(),
+                'baselineProfitLoss' => $baselineProfitLoss,
+                'ordersCount' => Order::count(),
+                'paidOrdersCount' => Order::where('payment_status', 'Paid')->count(),
+                'pendingOrdersCount' => Order::where('payment_status', '!=', 'Paid')->count(),
+            ];
+        });
+
         // 1. Metric Card 1: Our Store
-        $categoriesCount = Category::whereNull('parent_id')->count();
-        $subCategoriesCount = Category::whereNotNull('parent_id')->count();
-        $productsCount = Product::count();
+        $categoriesCount = $baseline['categoriesCount'];
+        $subCategoriesCount = $baseline['subCategoriesCount'];
+        $productsCount = $baseline['productsCount'];
 
         // Financial Baseline: All-time Store-Wide Metrics from ProfitLossAnalysisService
-        $baselineProfitLoss = app(\App\Services\ProfitLossAnalysisService::class)->calculate();
+        $baselineProfitLoss = $baseline['baselineProfitLoss'];
         $totalSales = (float) $baselineProfitLoss['summary']['gained_income'];
         $totalRevenue = $totalSales;
         $cogs = (float) $baselineProfitLoss['summary']['cogs'];
@@ -112,9 +126,9 @@ class Dashboard extends BaseDashboard
         $totalExpenses = (float) $baselineProfitLoss['summary']['total_grn_value'];
 
         // 3. Metric Card 3: Orders Count
-        $ordersCount = Order::count();
-        $paidOrdersCount = Order::where('payment_status', 'Paid')->count();
-        $pendingOrdersCount = Order::where('payment_status', '!=', 'Paid')->count();
+        $ordersCount = $baseline['ordersCount'];
+        $paidOrdersCount = $baseline['paidOrdersCount'];
+        $pendingOrdersCount = $baseline['pendingOrdersCount'];
 
         $paidOrderItems = OrderItem::with(['product.categories.parent', 'order'])
             ->whereHas('order', fn ($q) => $q->where('payment_status', 'Paid'))
