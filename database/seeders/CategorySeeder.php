@@ -177,31 +177,47 @@ class CategorySeeder extends Seeder
         ];
 
         foreach ($catalog as $catData) {
-            $mainCat = Category::updateOrCreate(
-                ['slug' => $catData['slug']],
-                [
+            $mainCat = Category::where('slug', $catData['slug'])
+                ->orWhere(function ($q) use ($catData) {
+                    $q->whereNull('parent_id')
+                        ->whereRaw('LOWER(name) = ?', [strtolower($catData['name'])]);
+                })
+                ->first();
+
+            if (! $mainCat) {
+                $mainCat = Category::create([
                     'name' => $catData['name'],
+                    'slug' => $catData['slug'],
                     'parent_id' => null,
                     'image' => $resolveImage($catData['image']),
                     'description' => $catData['description'],
                     'sort_order' => $catData['sort_order'],
                     'is_visible' => true,
-                ]
-            );
+                ]);
+            }
 
             $subOrder = 1;
             foreach ($catData['subcategories'] as $sub) {
-                Category::updateOrCreate(
-                    ['slug' => $sub['slug']],
-                    [
+                $subCat = Category::where('slug', $sub['slug'])
+                    ->orWhere(function ($q) use ($mainCat, $sub) {
+                        $q->where('parent_id', $mainCat->id)
+                            ->whereRaw('LOWER(name) = ?', [strtolower($sub['name'])]);
+                    })
+                    ->first();
+
+                if (! $subCat) {
+                    Category::create([
                         'name' => $sub['name'],
+                        'slug' => $sub['slug'],
                         'parent_id' => $mainCat->id,
                         'image' => $resolveImage($sub['image']),
                         'description' => "{$sub['name']} under {$catData['name']}",
                         'sort_order' => $subOrder++,
                         'is_visible' => true,
-                    ]
-                );
+                    ]);
+                } else {
+                    $subOrder++;
+                }
             }
         }
     }

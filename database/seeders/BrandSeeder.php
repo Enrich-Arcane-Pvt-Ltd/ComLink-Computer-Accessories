@@ -62,15 +62,21 @@ class BrandSeeder extends Seeder
 
         $sortOrder = 1;
         foreach ($brands as $brand) {
-            Brand::updateOrCreate(
-                ['slug' => $brand['slug']],
-                [
+            $existing = Brand::where('slug', $brand['slug'])
+                ->orWhereRaw('LOWER(name) = ?', [strtolower($brand['name'])])
+                ->first();
+
+            if (! $existing) {
+                Brand::create([
                     'name' => $brand['name'],
+                    'slug' => $brand['slug'],
                     'primary_hex' => $brand['primary_hex'],
                     'is_visible' => true,
                     'sort_order' => $sortOrder++,
-                ]
-            );
+                ]);
+            } else {
+                $sortOrder++;
+            }
         }
     }
 }

@@ -13,8 +13,10 @@ class ProductSpecificationSeeder extends Seeder
     {
         $this->command->info('Seeding tailored Product Specifications for all Categories and Subcategories...');
 
-        // 1. Truncate / clean up existing product specifications
-        ProductSpecification::truncate();
+        // 1. Only truncate when explicitly requested in local dev (never wipe live specs)
+        if (app()->environment('local') && filter_var(env('TRUNCATE_SPECS_ON_SEED', false), FILTER_VALIDATE_BOOLEAN)) {
+            ProductSpecification::truncate();
+        }
 
         // 2. Standard Technical Specifications Definition
         $standardTechSpecs = [
@@ -135,28 +137,36 @@ class ProductSpecificationSeeder extends Seeder
 
                 $sort = 1;
                 foreach ($mainTitles as $title) {
-                    ProductSpecification::create([
-                        'category_id' => $mainCat->id,
-                        'sub_category_id' => null,
-                        'specification_type' => 'main',
-                        'sub_section' => null,
-                        'title' => $title,
-                        'sort_order' => $sort++,
-                    ]);
+                    ProductSpecification::firstOrCreate(
+                        [
+                            'category_id' => $mainCat->id,
+                            'sub_category_id' => null,
+                            'specification_type' => 'main',
+                            'title' => $title,
+                        ],
+                        [
+                            'sub_section' => null,
+                            'sort_order' => $sort++,
+                        ]
+                    );
                     $totalMainCount++;
                 }
 
                 $techSort = 1;
                 foreach ($standardTechSpecs as $subSec => $titles) {
                     foreach ($titles as $title) {
-                        ProductSpecification::create([
-                            'category_id' => $mainCat->id,
-                            'sub_category_id' => null,
-                            'specification_type' => 'technical',
-                            'sub_section' => $subSec,
-                            'title' => $title,
-                            'sort_order' => $techSort++,
-                        ]);
+                        ProductSpecification::firstOrCreate(
+                            [
+                                'category_id' => $mainCat->id,
+                                'sub_category_id' => null,
+                                'specification_type' => 'technical',
+                                'title' => $title,
+                            ],
+                            [
+                                'sub_section' => $subSec,
+                                'sort_order' => $techSort++,
+                            ]
+                        );
                         $totalTechCount++;
                     }
                 }
@@ -183,28 +193,36 @@ class ProductSpecificationSeeder extends Seeder
 
                 $sort = 1;
                 foreach ($mainTitles as $title) {
-                    ProductSpecification::create([
-                        'category_id' => $mainCat->id,
-                        'sub_category_id' => $subCat->id,
-                        'specification_type' => 'main',
-                        'sub_section' => null,
-                        'title' => $title,
-                        'sort_order' => $sort++,
-                    ]);
+                    ProductSpecification::firstOrCreate(
+                        [
+                            'category_id' => $mainCat->id,
+                            'sub_category_id' => $subCat->id,
+                            'specification_type' => 'main',
+                            'title' => $title,
+                        ],
+                        [
+                            'sub_section' => null,
+                            'sort_order' => $sort++,
+                        ]
+                    );
                     $totalMainCount++;
                 }
 
                 $techSort = 1;
                 foreach ($standardTechSpecs as $subSec => $titles) {
                     foreach ($titles as $title) {
-                        ProductSpecification::create([
-                            'category_id' => $mainCat->id,
-                            'sub_category_id' => $subCat->id,
-                            'specification_type' => 'technical',
-                            'sub_section' => $subSec,
-                            'title' => $title,
-                            'sort_order' => $techSort++,
-                        ]);
+                        ProductSpecification::firstOrCreate(
+                            [
+                                'category_id' => $mainCat->id,
+                                'sub_category_id' => $subCat->id,
+                                'specification_type' => 'technical',
+                                'title' => $title,
+                            ],
+                            [
+                                'sub_section' => $subSec,
+                                'sort_order' => $techSort++,
+                            ]
+                        );
                         $totalTechCount++;
                     }
                 }
