@@ -109,6 +109,9 @@ class ProductSpecificationSeeder extends Seeder
                 'laptop-stands' => ['Stand Type', 'Device Compatibility', 'Height Adjustment', 'Material', 'Weight Capacity'],
             ],
             'cameras' => [
+                'dvrs' => ['Channels', 'Video Compression', 'Max Resolution Support', 'HDD Bay Capacity', 'Network Interface', 'Remote Viewing'],
+                'cctv-accessories' => ['Accessory Type', 'Compatibility', 'Input / Output Voltage', 'Connector Type', 'Material'],
+                'dvr-accessories' => ['Accessory Type', 'Compatibility', 'Input / Output Voltage', 'Connector Type', 'Material'],
                 '_default' => ['Resolution', 'Night Vision', 'Connectivity', 'Audio', 'Storage Support', 'Field of View'],
             ],
             'networking' => [
