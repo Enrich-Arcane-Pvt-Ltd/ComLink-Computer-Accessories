@@ -327,7 +327,11 @@
                     <span class="cl-kpi-label">Total sales</span>
                 </div>
                 <div class="cl-kpi-value" title="Rs. {{ number_format($totalSales, 2) }}"><small>Rs.</small>{{ $compact($totalSales) }}</div>
-                <div class="cl-kpi-note">From paid customer orders</div>
+                <div class="cl-kpi-note" style="flex-wrap: wrap; gap: 4px 10px;">
+                    <span>Online: <b>Rs. {{ $compact($onlineSales ?? 0) }}</b></span>
+                    <span>COD: <b>Rs. {{ $compact($codSales ?? 0) }}</b></span>
+                    <span style="color: #fbbf24;">Pending COD: <b>Rs. {{ $compact($pendingCodSales ?? 0) }}</b></span>
+                </div>
             </div>
 
             {{-- Orders --}}

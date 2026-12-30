@@ -20,5 +20,11 @@
         <span style="font-size: 11px; color: #94a3b8; margin-top: 2px;">
             {{ $totalUnits }} {{ $totalUnits === 1 ? 'unit' : 'units' }} ({{ $totalProducts }} {{ $totalProducts === 1 ? 'product' : 'products' }})
         </span>
+        @php
+            $isCod = stripos((string) $record->payment_method, 'cash on delivery') !== false || strtoupper((string) $record->payment_method) === 'COD';
+        @endphp
+        <span style="display: inline-block; width: fit-content; margin-top: 4px; padding: 1px 7px; border-radius: 9999px; font-size: 10px; font-weight: 700; letter-spacing: 0.02em; {{ $isCod ? 'background: rgba(245, 158, 11, 0.16); color: #f59e0b; border: 1px solid rgba(245, 158, 11, 0.35);' : 'background: rgba(6, 182, 212, 0.15); color: #22d3ee; border: 1px solid rgba(6, 182, 212, 0.35);' }}">
+            {{ $isCod ? ('Cash on Delivery' . ($record->payment_status === 'Paid' ? ' • Paid' : ' • Pending')) : 'Online Payment' }}
+        </span>
     </div>
 </div>

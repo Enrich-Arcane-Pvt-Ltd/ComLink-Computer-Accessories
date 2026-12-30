@@ -99,6 +99,26 @@ class Dashboard extends BaseDashboard
         $baseline = \Illuminate\Support\Facades\Cache::remember('admin_dashboard_baseline', 120, function () {
             $baselineProfitLoss = app(\App\Services\ProfitLossAnalysisService::class)->calculate();
 
+            $paidCodQuery = Order::where('payment_status', 'Paid')
+                ->where(function ($q) {
+                    $q->where('payment_method', 'like', '%Cash on Delivery%')
+                        ->orWhere('payment_method', 'COD');
+                });
+            $codSales = max(0.0, (float) (clone $paidCodQuery)->sum(DB::raw('total_amount - COALESCE(refunded_amount, 0)')));
+
+            $pendingCodSales = max(0.0, (float) Order::where('payment_status', '!=', 'Paid')
+                ->where('status', '!=', 'Cancelled')
+                ->where(function ($q) {
+                    $q->where('payment_method', 'like', '%Cash on Delivery%')
+                        ->orWhere('payment_method', 'COD');
+                })
+                ->sum('total_amount'));
+
+            $paidOnlineQuery = Order::where('payment_status', 'Paid')
+                ->where('payment_method', 'not like', '%Cash on Delivery%')
+                ->where('payment_method', '!=', 'COD');
+            $onlineSales = max(0.0, (float) (clone $paidOnlineQuery)->sum(DB::raw('total_amount - COALESCE(refunded_amount, 0)')));
+
             return [
                 'categoriesCount' => Category::whereNull('parent_id')->count(),
                 'subCategoriesCount' => Category::whereNotNull('parent_id')->count(),
@@ -107,6 +127,9 @@ class Dashboard extends BaseDashboard
                 'ordersCount' => Order::count(),
                 'paidOrdersCount' => Order::where('payment_status', 'Paid')->count(),
                 'pendingOrdersCount' => Order::where('payment_status', '!=', 'Paid')->count(),
+                'onlineSales' => $onlineSales,
+                'codSales' => $codSales,
+                'pendingCodSales' => $pendingCodSales,
             ];
         });
 
@@ -513,6 +536,9 @@ class Dashboard extends BaseDashboard
 
             // Sales Analyzer
             'salesAnalyzer' => $salesAnalyzer,
+            'onlineSales' => $baseline['onlineSales'] ?? 0.0,
+            'codSales' => $baseline['codSales'] ?? 0.0,
+            'pendingCodSales' => $baseline['pendingCodSales'] ?? 0.0,
 
             // Top Low Stock Inventory Section
             'topLowStockProducts' => $topLowStockProducts,

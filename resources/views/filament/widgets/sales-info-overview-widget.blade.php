@@ -722,7 +722,7 @@
                         Rs. {{ number_format($totalRevenue, 2) }}
                     </h3>
                     <p class="sow-kpi-sub mt-1">
-                        Total payments confirmed in this period
+                        Online: Rs. {{ number_format($onlineRevenue ?? 0, 2) }} &bull; COD: Rs. {{ number_format($codRevenue ?? 0, 2) }}
                     </p>
                 </div>
             </div>

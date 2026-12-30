@@ -30,6 +30,15 @@ Route::get('/', [HomeController::class, 'index'])->name('home');
 // Shop & Category Pages
 Route::get('/shop', [ShopController::class, 'index'])->name('shop');
 Route::get('/api/search-products', [ShopController::class, 'searchApi'])->name('api.search-products');
+Route::get('/api/locations/sri-lanka', function () {
+    $provinces = \Illuminate\Support\Facades\Cache::remember(
+        'sri_lanka_locations_v1',
+        86400 * 30,
+        fn () => \App\Support\SriLankaLocations::provincesWithCities()
+    );
+
+    return response()->json(['provinces' => $provinces]);
+})->name('api.locations.sri-lanka');
 Route::get('/category/{category}', [ShopController::class, 'category'])->name('category.show');
 Route::get('/category/{category}/{subcategory}', [ShopController::class, 'subcategory'])->name('category.subcategory');
 Route::get('/product/{product}', [ShopController::class, 'showProduct'])->name('product.show');

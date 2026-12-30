@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Mail;
 
 class Order extends Model
@@ -36,9 +37,13 @@ class Order extends Model
         'total_amount',
         'payment_method',
         'payment_status',
+        'cod_status',
+        'cod_collected_amount',
+        'cod_confirmed_at',
         'refund_status',
         'refunded_amount',
         'stripe_payment_intent_id',
+        'courier_service_id',
         'courier_name',
         'tracking_number',
         'notes',
@@ -47,10 +52,12 @@ class Order extends Model
     protected $casts = [
         'is_guest' => 'boolean',
         'delivered_at' => 'datetime',
+        'cod_confirmed_at' => 'datetime',
         'subtotal' => 'decimal:2',
         'shipping_fee' => 'decimal:2',
         'discount_amount' => 'decimal:2',
         'total_amount' => 'decimal:2',
+        'cod_collected_amount' => 'decimal:2',
         'refunded_amount' => 'decimal:2',
     ];
 
@@ -62,18 +69,94 @@ class Order extends Model
             }
         });
 
-        static::updated(function (Order $order): void {
-            if ($order->wasChanged('status') && ! empty($order->customer_email)) {
-                $previousStatus = (string) ($order->getOriginal('status') ?? 'Processing');
-                $newStatus = (string) $order->status;
+        static::created(function (Order $order): void {
+            Cache::forget('admin_dashboard_baseline');
+            Cache::forget('nav_badge_cod_pending');
+        });
 
-                try {
-                    Mail::to($order->customer_email)->send(new OrderStatusUpdatedMail($order, $previousStatus, $newStatus));
-                } catch (\Throwable $e) {
-                    report($e);
+        static::deleted(function (Order $order): void {
+            Cache::forget('admin_dashboard_baseline');
+            Cache::forget('nav_badge_cod_pending');
+        });
+
+        static::updated(function (Order $order): void {
+            Cache::forget('admin_dashboard_baseline');
+            Cache::forget('nav_badge_cod_pending');
+
+            if ($order->wasChanged('status')) {
+                if ($order->status === 'Cancelled') {
+                    $order->restoreStockOnCancellation();
+                }
+
+                if (! empty($order->customer_email)) {
+                    $previousStatus = (string) ($order->getOriginal('status') ?? 'Processing');
+                    $newStatus = (string) $order->status;
+
+                    try {
+                        Mail::to($order->customer_email)->send(new OrderStatusUpdatedMail($order, $previousStatus, $newStatus));
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
                 }
             }
         });
+    }
+
+    public function courierService(): BelongsTo
+    {
+        return $this->belongsTo(CourierService::class);
+    }
+
+    public function isCod(): bool
+    {
+        return stripos((string) $this->payment_method, 'cash on delivery') !== false
+            || strtoupper((string) $this->payment_method) === 'COD';
+    }
+
+    public function confirmCodPayment(): void
+    {
+        if (! $this->isCod()) {
+            return;
+        }
+
+        $this->update([
+            'payment_status' => 'Paid',
+            'cod_status' => 'collected',
+            'cod_collected_amount' => $this->total_amount,
+            'cod_confirmed_at' => now(),
+        ]);
+
+        Cache::forget('admin_dashboard_baseline');
+    }
+
+    public function restoreStockOnCancellation(): void
+    {
+        $this->loadMissing('items');
+        foreach ($this->items as $item) {
+            $qty = (int) $item->quantity;
+            if ($qty <= 0) {
+                continue;
+            }
+
+            if ($item->variant_id) {
+                $variant = ProductVariant::find($item->variant_id);
+                if ($variant) {
+                    $variant->increment('stock', $qty);
+                    $variant->increment('show_quantity', $qty);
+                }
+            }
+
+            if ($item->product_id) {
+                $product = Product::find($item->product_id);
+                if ($product) {
+                    $product->increment('quantity', $qty);
+                }
+            }
+        }
+
+        if ($this->isCod() && $this->payment_status !== 'Paid') {
+            $this->forceFill(['cod_status' => 'cancelled'])->saveQuietly();
+        }
     }
 
     public function getOrderAccessUrlAttribute(): string
@@ -114,9 +197,22 @@ class Order extends Model
         return $deadline !== null && now()->lessThanOrEqualTo($deadline);
     }
 
+    /**
+     * Online orders must be Paid; COD orders are eligible once Delivered
+     * (even before courier COD settlement is confirmed in admin).
+     */
+    public function isPaidOrDeliveredCod(): bool
+    {
+        if ($this->payment_status === 'Paid') {
+            return true;
+        }
+
+        return $this->isCod() && $this->status === 'Delivered';
+    }
+
     public function canAcceptRefundRequest(): bool
     {
-        return $this->payment_status === 'Paid'
+        return $this->isPaidOrDeliveredCod()
             && ($this->refund_status ?? 'none') !== 'full'
             && $this->isWithinRefundWindow()
             && $this->items->contains(fn ($item) => $item->returnable_quantity > 0);

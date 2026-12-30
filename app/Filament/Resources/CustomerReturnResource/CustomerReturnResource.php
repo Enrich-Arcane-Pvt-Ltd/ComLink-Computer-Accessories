@@ -60,13 +60,25 @@ class CustomerReturnResource extends Resource
             Forms\Components\Section::make('Order & Refund Details')
                 ->schema([
                     Forms\Components\Select::make('order_id')
-                        ->label('Paid Order')
+                        ->label('Paid / Delivered COD Order')
                         ->required()
                         ->searchable()
                         ->preload()
                         ->options(function () {
-                            return Order::where('payment_status', 'Paid')
-                                ->where('refund_status', '!=', 'full')
+                            return Order::where(function ($q) {
+                                $q->where('payment_status', 'Paid')
+                                    ->orWhere(function ($codQ) {
+                                        $codQ->where('status', 'Delivered')
+                                            ->where(function ($mQ) {
+                                                $mQ->where('payment_method', 'like', '%cash on delivery%')
+                                                    ->orWhereRaw('UPPER(payment_method) = ?', ['COD']);
+                                            });
+                                    });
+                            })
+                                ->where(function ($q) {
+                                    $q->whereNull('refund_status')
+                                        ->orWhere('refund_status', '!=', 'full');
+                                })
                                 ->orderByDesc('id')
                                 ->get()
                                 ->mapWithKeys(fn (Order $o) => [

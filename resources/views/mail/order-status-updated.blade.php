@@ -21,6 +21,8 @@ Your items are being picked, quality-inspected, and securely packaged for dispat
 Your package has been handed over to **{{ $order->courier_name ?? 'our courier partner' }}** and is on its way to you!
 @elseif($newStatus === 'Delivered')
 Your package has been marked as **Delivered**. We hope you enjoy your new hardware from ComLink!
+@elseif($newStatus === 'Cancelled')
+Your order has been **Cancelled**. If you have any questions, please reach out to our support team.
 @else
 Your order is currently being processed by our team.
 @endif
