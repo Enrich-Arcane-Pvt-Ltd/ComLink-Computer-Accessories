@@ -1,10 +1,13 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import { Head, Link, router } from "@inertiajs/react";
 import AppLayout from "@/Layouts/AppLayout";
 import { useCart } from "@/contexts/CartContext";
 import { formatPrice } from "@/utils/currency";
+import LocationCombobox from "@/Components/common/LocationCombobox";
+import { useSriLankaLocations } from "@/hooks/useSriLankaLocations";
 import {
     CreditCard,
+    Banknote,
     ShieldCheck,
     Truck,
     Lock,
@@ -42,21 +45,31 @@ interface CheckoutPrefillData {
     country: string;
 }
 
+interface ShippingConfig {
+    mode: "free" | "fixed" | "city_wise";
+    fixedFee: number;
+    cityFees: Record<string, number>;
+    codMaxOrderAmount: number;
+    codFee: number;
+}
+
 interface CheckoutProps {
     prefill: CheckoutPrefillData;
     stripeKey: string;
+    shippingConfig: ShippingConfig;
 }
 
-export default function CheckoutIndex({ prefill, stripeKey }: CheckoutProps) {
+export default function CheckoutIndex({ prefill, stripeKey, shippingConfig }: CheckoutProps) {
     return (
         <AppLayout>
-            <CheckoutContent prefill={prefill} stripeKey={stripeKey} />
+            <CheckoutContent prefill={prefill} stripeKey={stripeKey} shippingConfig={shippingConfig} />
         </AppLayout>
     );
 }
 
-function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
+function CheckoutContent({ prefill, stripeKey, shippingConfig }: CheckoutProps) {
     const { items, totalPrice, clearCart, totalItems } = useCart();
+    const { provincesMap, provinceList, getCitiesForProvince } = useSriLankaLocations();
 
     // Form state prefilled from profile
     const [name, setName] = useState(prefill?.name || "");
@@ -71,7 +84,8 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
     const [postalCode, setPostalCode] = useState(prefill?.postal_code || "");
     const [country, setCountry] = useState(prefill?.country || "Sri Lanka");
 
-    // Stripe states
+    // Payment method & Stripe states
+    const [paymentMethodType, setPaymentMethodType] = useState<"online" | "cod">("online");
     const [stripe, setStripe] = useState<any>(null);
     const [elements, setElements] = useState<any>(null);
     const [cardElement, setCardElement] = useState<any>(null);
@@ -81,8 +95,31 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
 
     const cardContainerRef = useRef<HTMLDivElement>(null);
 
-    const shippingFee = 0; // Free Islandwide delivery
-    const finalTotal = totalPrice + shippingFee;
+    const shippingFee = useMemo(() => {
+        const mode = shippingConfig?.mode ?? "free";
+        if (mode === "free") return 0;
+        if (mode === "fixed") return Number(shippingConfig?.fixedFee ?? 0);
+        const key = city.trim().toLowerCase();
+        if (key && shippingConfig?.cityFees && shippingConfig.cityFees[key] !== undefined) {
+            return Number(shippingConfig.cityFees[key]);
+        }
+        return Number(shippingConfig?.fixedFee ?? 0);
+    }, [shippingConfig, city]);
+
+    const codFee = paymentMethodType === "cod" ? Number(shippingConfig?.codFee ?? 0) : 0;
+    const isCodAllowed = useMemo(() => {
+        const maxCod = Number(shippingConfig?.codMaxOrderAmount ?? 0);
+        if (maxCod <= 0) return true;
+        return totalPrice + shippingFee + Number(shippingConfig?.codFee ?? 0) <= maxCod;
+    }, [shippingConfig, totalPrice, shippingFee]);
+
+    useEffect(() => {
+        if (!isCodAllowed && paymentMethodType === "cod") {
+            setPaymentMethodType("online");
+        }
+    }, [isCodAllowed, paymentMethodType]);
+
+    const finalTotal = totalPrice + shippingFee + codFee;
 
     // Load Stripe.js library
     useEffect(() => {
@@ -114,9 +151,12 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
         setStripeLoaded(true);
     };
 
-    // Mount Card Element once Stripe elements is ready
+    // Mount Card Element once Stripe elements is ready and Online Payment is active
     useEffect(() => {
-        if (!elements || !cardContainerRef.current) return;
+        if (paymentMethodType !== "online" || !elements || !cardContainerRef.current) {
+            setCardElement(null);
+            return;
+        }
 
         // Customize card element style for dark/light themes
         const card = elements.create("card", {
@@ -152,7 +192,7 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
         return () => {
             card.destroy();
         };
-    }, [elements]);
+    }, [elements, paymentMethodType]);
 
     const handlePayNow = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -183,7 +223,7 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
             return;
         }
 
-        if (!stripe || !cardElement) {
+        if (paymentMethodType === "online" && (!stripe || !cardElement)) {
             toast.error("Payment system is still initializing. Please wait a moment.");
             return;
         }
@@ -192,57 +232,63 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
         setCardError(null);
 
         try {
-            // 2. Request PaymentIntent from backend
-            let clientSecret = "";
-            let paymentIntentId = "";
-            try {
-                const intentRes = await axios.post("/checkout/payment-intent", {
-                    amount: finalTotal,
-                    email: email.trim(),
-                    name: name.trim(),
-                });
-                clientSecret = intentRes.data.clientSecret;
-                paymentIntentId = intentRes.data.paymentIntentId;
-            } catch (intentErr: any) {
-                console.error("PaymentIntent Error:", intentErr);
-                const errMsg =
-                    intentErr.response?.data?.error ||
-                    intentErr.response?.data?.message ||
-                    "Could not initialize payment gateway with server. Please try again.";
-                setCardError(errMsg);
-                toast.error(errMsg);
-                setIsProcessing(false);
-                return;
-            }
+            let confirmedPaymentIntentId: string | null = null;
 
-            // 3. Confirm card payment with Stripe
-            const { error: stripeError, paymentIntent } = await stripe.confirmCardPayment(
-                clientSecret,
-                {
-                    payment_method: {
-                        card: cardElement,
-                        billing_details: {
-                            name: name.trim(),
-                            email: email.trim(),
-                            phone: phone.trim(),
-                            address: {
-                                line1: addressLine1.trim(),
-                                line2: addressLine2.trim() || undefined,
-                                city: city.trim(),
-                                state: state.trim() || undefined,
-                                postal_code: postalCode.trim() || undefined,
-                                country: "LK",
+            if (paymentMethodType === "online") {
+                // 2. Request PaymentIntent from backend
+                let clientSecret = "";
+                let paymentIntentId = "";
+                try {
+                    const intentRes = await axios.post("/checkout/payment-intent", {
+                        amount: finalTotal,
+                        email: email.trim(),
+                        name: name.trim(),
+                    });
+                    clientSecret = intentRes.data.clientSecret;
+                    paymentIntentId = intentRes.data.paymentIntentId;
+                } catch (intentErr: any) {
+                    console.error("PaymentIntent Error:", intentErr);
+                    const errMsg =
+                        intentErr.response?.data?.error ||
+                        intentErr.response?.data?.message ||
+                        "Could not initialize payment gateway with server. Please try again.";
+                    setCardError(errMsg);
+                    toast.error(errMsg);
+                    setIsProcessing(false);
+                    return;
+                }
+
+                // 3. Confirm card payment with Stripe
+                const { error: stripeError, paymentIntent } = await stripe.confirmCardPayment(
+                    clientSecret,
+                    {
+                        payment_method: {
+                            card: cardElement,
+                            billing_details: {
+                                name: name.trim(),
+                                email: email.trim(),
+                                phone: phone.trim(),
+                                address: {
+                                    line1: addressLine1.trim(),
+                                    line2: addressLine2.trim() || undefined,
+                                    city: city.trim(),
+                                    state: state.trim() || undefined,
+                                    postal_code: postalCode.trim() || undefined,
+                                    country: "LK",
+                                },
                             },
                         },
                     },
-                },
-            );
+                );
 
-            if (stripeError) {
-                setCardError(stripeError.message || "Card verification failed.");
-                toast.error(stripeError.message || "Payment unsuccessful. Please check card details.");
-                setIsProcessing(false);
-                return;
+                if (stripeError) {
+                    setCardError(stripeError.message || "Card verification failed.");
+                    toast.error(stripeError.message || "Payment unsuccessful. Please check card details.");
+                    setIsProcessing(false);
+                    return;
+                }
+
+                confirmedPaymentIntentId = paymentIntent?.id || paymentIntentId;
             }
 
             // 4. Send completed order to backend
@@ -268,15 +314,20 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
                         image: i.image,
                     })),
                     subtotal: totalPrice,
-                    shipping_fee: shippingFee,
+                    shipping_fee: shippingFee + codFee,
                     discount_amount: 0,
                     total_amount: finalTotal,
-                    payment_intent_id: paymentIntent?.id || paymentIntentId,
+                    payment_method_type: paymentMethodType,
+                    payment_intent_id: confirmedPaymentIntentId,
                 });
 
                 if (orderRes.data.success) {
                     clearCart();
-                    toast.success("Payment successful! Order confirmation & tracking details sent to your email.");
+                    toast.success(
+                        paymentMethodType === "cod"
+                            ? "COD Order placed! Confirmation & tracking details sent to your email."
+                            : "Payment successful! Order confirmation & tracking details sent to your email."
+                    );
                     router.visit(orderRes.data.redirect_url || "/orders");
                 } else {
                     toast.error("Order recording encountered an issue. Please contact support.");
@@ -495,32 +546,38 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
                                         />
                                     </div>
 
-                                    {/* City / Town */}
+                                    {/* State / Province FIRST */}
+                                    <div>
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-muted mb-1.5">
+                                            State / Province <span className="text-rose-500">*</span>
+                                        </label>
+                                        <LocationCombobox
+                                            id="checkout_state"
+                                            required
+                                            value={state}
+                                            onChange={(val) => {
+                                                setState(val);
+                                                if (val && provincesMap[val] && !provincesMap[val].includes(city)) {
+                                                    setCity("");
+                                                }
+                                            }}
+                                            options={provinceList}
+                                            placeholder="Select or type Province"
+                                        />
+                                    </div>
+
+                                    {/* City / Town SECOND */}
                                     <div>
                                         <label className="block text-xs font-bold uppercase tracking-wider text-muted mb-1.5">
                                             City / Town <span className="text-rose-500">*</span>
                                         </label>
-                                        <input
-                                            type="text"
+                                        <LocationCombobox
+                                            id="checkout_city"
                                             required
                                             value={city}
-                                            onChange={(e) => setCity(e.target.value)}
-                                            placeholder="e.g. Colombo"
-                                            className="w-full rounded-xl border border-border bg-bg/80 px-3.5 py-2.5 text-xs text-fg focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent transition-colors"
-                                        />
-                                    </div>
-
-                                    {/* State / Province */}
-                                    <div>
-                                        <label className="block text-xs font-bold uppercase tracking-wider text-muted mb-1.5">
-                                            State / Province
-                                        </label>
-                                        <input
-                                            type="text"
-                                            value={state}
-                                            onChange={(e) => setState(e.target.value)}
-                                            placeholder="e.g. Western Province"
-                                            className="w-full rounded-xl border border-border bg-bg/80 px-3.5 py-2.5 text-xs text-fg focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent transition-colors"
+                                            onChange={(val) => setCity(val)}
+                                            options={getCitiesForProvince(state)}
+                                            placeholder="Select or type City"
                                         />
                                     </div>
 
@@ -554,7 +611,7 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
                                 </div>
                             </div>
 
-                            {/* Section 3: Stripe Payment Gateway */}
+                            {/* Section 3: Payment Method (Online Payment vs Cash on Delivery) */}
                             <div className="rounded-2xl border border-cyan-500/30 bg-card p-6 shadow-sm relative overflow-hidden">
                                 <div className="absolute top-0 right-0 w-32 h-32 bg-cyan-500/10 rounded-full blur-2xl pointer-events-none" />
 
@@ -565,31 +622,81 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
                                         </div>
                                         <div>
                                             <h2 className="font-display font-extrabold text-base uppercase tracking-wide text-fg">
-                                                3. Stripe Payment Gateway
+                                                3. Payment Method
                                             </h2>
                                             <p className="text-[11px] text-muted">
-                                                Fast & secure test credit / debit card processing
+                                                Choose Online Card Payment or Cash on Delivery
                                             </p>
                                         </div>
                                     </div>
                                 </div>
 
-                                {/* Stripe Card Element Box */}
-                                <div className="space-y-3">
-                                    <label className="block text-xs font-bold uppercase tracking-wider text-muted">
-                                        Card Details (Number, Expiry, CVC) <span className="text-rose-500">*</span>
-                                    </label>
-                                    <div className="p-3.5 rounded-xl border border-border bg-slate-900/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent transition-all">
-                                        <div ref={cardContainerRef} id="card-element" className="min-h-[24px]" />
-                                    </div>
-
-                                    {cardError && (
-                                        <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs">
-                                            <AlertCircle className="w-4 h-4 shrink-0" />
-                                            <span>{cardError}</span>
+                                {/* Payment Method Selector */}
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
+                                    <button
+                                        type="button"
+                                        onClick={() => setPaymentMethodType("online")}
+                                        className={`p-4 rounded-xl border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                                            paymentMethodType === "online"
+                                                ? "border-accent bg-accent/10 ring-1 ring-accent"
+                                                : "border-border bg-bg/50 hover:border-accent/50"
+                                        }`}
+                                    >
+                                        <CreditCard className={`w-5 h-5 shrink-0 mt-0.5 ${paymentMethodType === "online" ? "text-accent" : "text-muted"}`} />
+                                        <div>
+                                            <div className="text-xs font-bold text-fg">Online Payment</div>
+                                            <div className="text-[11px] text-muted mt-0.5">Visa, MasterCard via Stripe</div>
                                         </div>
-                                    )}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        disabled={!isCodAllowed}
+                                        onClick={() => isCodAllowed && setPaymentMethodType("cod")}
+                                        className={`p-4 rounded-xl border text-left transition-all flex items-start gap-3 ${
+                                            !isCodAllowed
+                                                ? "border-border/50 bg-bg/20 opacity-50 cursor-not-allowed"
+                                                : paymentMethodType === "cod"
+                                                  ? "border-amber-500 bg-amber-500/10 ring-1 ring-amber-500 cursor-pointer"
+                                                  : "border-border bg-bg/50 hover:border-amber-500/50 cursor-pointer"
+                                        }`}
+                                    >
+                                        <Banknote className={`w-5 h-5 shrink-0 mt-0.5 ${paymentMethodType === "cod" ? "text-amber-500" : "text-muted"}`} />
+                                        <div>
+                                            <div className="text-xs font-bold text-fg">Cash on Delivery</div>
+                                            <div className="text-[11px] text-muted mt-0.5">
+                                                {isCodAllowed
+                                                    ? "Pay cash when courier delivers"
+                                                    : `Max COD limit: ${formatPrice(shippingConfig.codMaxOrderAmount)}`}
+                                            </div>
+                                        </div>
+                                    </button>
                                 </div>
+
+                                {paymentMethodType === "online" ? (
+                                    <div className="space-y-3">
+                                        <label className="block text-xs font-bold uppercase tracking-wider text-muted">
+                                            Card Details (Number, Expiry, CVC) <span className="text-rose-500">*</span>
+                                        </label>
+                                        <div className="p-3.5 rounded-xl border border-border bg-slate-900/90 focus-within:border-accent focus-within:ring-1 focus-within:ring-accent transition-all">
+                                            <div ref={cardContainerRef} id="card-element" className="min-h-[24px]" />
+                                        </div>
+
+                                        {cardError && (
+                                            <div className="flex items-center gap-2 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-500 text-xs">
+                                                <AlertCircle className="w-4 h-4 shrink-0" />
+                                                <span>{cardError}</span>
+                                            </div>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-fg space-y-1">
+                                        <div className="font-bold text-amber-500">Cash on Delivery Selected</div>
+                                        <p className="text-muted text-[11px]">
+                                            Please keep <strong>{formatPrice(finalTotal)}</strong> ready in cash when the courier arrives at your delivery address.
+                                        </p>
+                                    </div>
+                                )}
                             </div>
                         </div>
 
@@ -638,11 +745,21 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
                                         <span className="font-semibold text-fg">{formatPrice(totalPrice)}</span>
                                     </div>
                                     <div className="flex justify-between text-muted">
-                                        <span>Courier Delivery</span>
-                                        <span className="text-emerald-500 font-semibold uppercase text-[11px]">
-                                            Free Islandwide
-                                        </span>
+                                        <span>Courier Delivery{city ? ` (${city})` : ""}</span>
+                                        {shippingFee > 0 ? (
+                                            <span className="font-semibold text-fg">{formatPrice(shippingFee)}</span>
+                                        ) : (
+                                            <span className="text-emerald-500 font-semibold uppercase text-[11px]">
+                                                Free Islandwide
+                                            </span>
+                                        )}
                                     </div>
+                                    {codFee > 0 && (
+                                        <div className="flex justify-between text-muted">
+                                            <span>COD Handling Fee</span>
+                                            <span className="font-semibold text-fg">{formatPrice(codFee)}</span>
+                                        </div>
+                                    )}
                                     <div className="pt-3 border-t border-border/60 flex items-baseline justify-between">
                                         <div>
                                             <span className="font-display font-extrabold text-sm uppercase tracking-wide text-fg">
@@ -665,12 +782,16 @@ function CheckoutContent({ prefill, stripeKey }: CheckoutProps) {
                                     {isProcessing ? (
                                         <>
                                             <Loader2 className="w-5 h-5 animate-spin" />
-                                            <span>Processing Payment...</span>
+                                            <span>{paymentMethodType === "cod" ? "Placing Order..." : "Processing Payment..."}</span>
                                         </>
                                     ) : (
                                         <>
-                                            <Lock className="w-4 h-4" />
-                                            <span>Pay Now ({formatPrice(finalTotal)})</span>
+                                            {paymentMethodType === "cod" ? <Banknote className="w-4 h-4" /> : <Lock className="w-4 h-4" />}
+                                            <span>
+                                                {paymentMethodType === "cod"
+                                                    ? `Place COD Order (${formatPrice(finalTotal)})`
+                                                    : `Pay Now (${formatPrice(finalTotal)})`}
+                                            </span>
                                         </>
                                     )}
                                 </button>

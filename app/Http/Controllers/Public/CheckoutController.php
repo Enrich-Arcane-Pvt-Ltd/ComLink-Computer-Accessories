@@ -7,6 +7,8 @@ use App\Mail\OrderPlacedMail;
 use App\Models\Order;
 use App\Models\OrderItem;
 use App\Models\Product;
+use App\Models\ShippingFee;
+use App\Models\SystemSetting;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -55,9 +57,24 @@ class CheckoutController extends Controller
             'country' => $address?->country ?? 'Sri Lanka',
         ];
 
+        $settings = SystemSetting::first();
+        $cityFees = ShippingFee::where('is_active', true)
+            ->get()
+            ->mapWithKeys(fn (ShippingFee $sf) => [
+                strtolower(trim($sf->city)) => $sf->is_free ? 0.0 : max(0.0, (float) $sf->fee),
+            ])
+            ->all();
+
         return Inertia::render('Checkout/Index', [
             'prefill' => $prefillData,
             'stripeKey' => config('services.stripe.key'),
+            'shippingConfig' => [
+                'mode' => $settings?->shipping_fee_mode ?? 'free',
+                'fixedFee' => max(0.0, (float) ($settings?->shipping_fixed_fee ?? 0)),
+                'cityFees' => $cityFees,
+                'codMaxOrderAmount' => max(0.0, (float) ($settings?->cod_max_order_amount ?? 0)),
+                'codFee' => max(0.0, (float) ($settings?->cod_fee ?? 0)),
+            ],
         ]);
     }
 
@@ -146,11 +163,32 @@ class CheckoutController extends Controller
             'shipping_fee' => ['nullable', 'numeric', 'min:0'],
             'discount_amount' => ['nullable', 'numeric', 'min:0'],
             'total_amount' => ['required', 'numeric', 'min:0'],
+            'payment_method_type' => ['nullable', 'in:online,cod'],
             'payment_intent_id' => ['nullable', 'string'],
         ]);
 
-        $paymentIntentId = $validated['payment_intent_id'] ?? null;
-        $paymentStatus = 'Paid';
+        $paymentMethodType = $validated['payment_method_type'] ?? 'online';
+        $isCod = $paymentMethodType === 'cod';
+        $settings = SystemSetting::first();
+        $resolvedShippingFee = ShippingFee::resolveForCity($validated['shipping_city']);
+        $codHandlingFee = $isCod ? max(0.0, (float) ($settings?->cod_fee ?? 0)) : 0.0;
+        $computedSubtotal = (float) $validated['subtotal'];
+        $computedDiscount = (float) ($validated['discount_amount'] ?? 0);
+        $computedTotal = max(0.0, round($computedSubtotal + $resolvedShippingFee + $codHandlingFee - $computedDiscount, 2));
+
+        if ($isCod) {
+            $maxCod = max(0.0, (float) ($settings?->cod_max_order_amount ?? 0));
+            if ($maxCod > 0 && $computedTotal > $maxCod) {
+                return response()->json([
+                    'error' => 'Cash on Delivery is only available for orders up to Rs. ' . number_format($maxCod, 2) . '. Please use Online Payment.',
+                ], 422);
+            }
+        }
+
+        $paymentIntentId = $isCod ? null : ($validated['payment_intent_id'] ?? null);
+        $paymentStatus = $isCod ? 'Pending' : 'Paid';
+        $paymentMethodLabel = $isCod ? 'Cash on Delivery' : 'Stripe Card Payment';
+        $codStatus = $isCod ? 'pending' : null;
 
         // Optional verify with Stripe if payment_intent_id is provided
         if (! empty($paymentIntentId)) {
@@ -174,7 +212,7 @@ class CheckoutController extends Controller
         }
 
         try {
-            $order = DB::transaction(function () use ($validated, $request, $paymentStatus, $paymentIntentId) {
+            $order = DB::transaction(function () use ($validated, $request, $paymentStatus, $paymentIntentId, $paymentMethodLabel, $codStatus, $resolvedShippingFee, $codHandlingFee, $computedTotal) {
                 $authUser = $request->user();
                 $isGuest = $authUser === null;
                 $nameParts = preg_split('/\s+/', trim($validated['customer_name']), 2);
@@ -216,11 +254,12 @@ class CheckoutController extends Controller
                     'shipping_postal_code' => $validated['shipping_postal_code'] ?? null,
                     'shipping_country' => $validated['shipping_country'] ?? 'Sri Lanka',
                     'subtotal' => $validated['subtotal'],
-                    'shipping_fee' => $validated['shipping_fee'] ?? 0.00,
+                    'shipping_fee' => $resolvedShippingFee + $codHandlingFee,
                     'discount_amount' => $validated['discount_amount'] ?? 0.00,
-                    'total_amount' => $validated['total_amount'],
-                    'payment_method' => 'Stripe Card Payment',
+                    'total_amount' => $computedTotal,
+                    'payment_method' => $paymentMethodLabel,
                     'payment_status' => $paymentStatus,
+                    'cod_status' => $codStatus,
                     'stripe_payment_intent_id' => $paymentIntentId,
                     'courier_name' => 'Pronto Courier Service',
                     'tracking_number' => 'PRN-'.strtoupper(substr(uniqid(), -6)),

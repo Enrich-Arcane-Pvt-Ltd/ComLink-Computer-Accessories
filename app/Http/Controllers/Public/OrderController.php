@@ -240,12 +240,12 @@ class OrderController extends Controller
      */
     private function handleRefundSubmission(Request $request, Order $order): JsonResponse
     {
-        if ($order->payment_status !== 'Paid') {
-            return response()->json(['message' => 'Only paid orders are eligible for a refund request.'], 422);
-        }
-
         if ($order->status !== 'Delivered') {
             return response()->json(['message' => 'Refund requests can only be submitted after the order has been marked as Delivered.'], 422);
+        }
+
+        if (! $order->isPaidOrDeliveredCod()) {
+            return response()->json(['message' => 'Only paid or delivered COD orders are eligible for a refund request.'], 422);
         }
 
         if (! $order->isWithinRefundWindow()) {

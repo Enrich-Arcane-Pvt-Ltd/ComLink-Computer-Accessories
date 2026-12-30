@@ -20,15 +20,21 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
-export default function CartIndex() {
+interface ShippingSummary {
+    mode: "free" | "fixed" | "city_wise";
+    city?: string | null;
+    fee: number | null;
+}
+
+export default function CartIndex({ shippingSummary }: { shippingSummary?: ShippingSummary }) {
     return (
         <AppLayout>
-            <CartContent />
+            <CartContent shippingSummary={shippingSummary} />
         </AppLayout>
     );
 }
 
-function CartContent() {
+function CartContent({ shippingSummary }: { shippingSummary?: ShippingSummary }) {
     const { items, updateQuantity, removeFromCart, syncStockLimits, clearCart, totalItems, totalPrice } =
         useCart();
 
@@ -77,7 +83,8 @@ function CartContent() {
         }
     };
 
-    const finalTotal = Math.max(0, totalPrice - discountAmount);
+    const shippingFee = typeof shippingSummary?.fee === "number" ? shippingSummary.fee : 0;
+    const finalTotal = Math.max(0, totalPrice - discountAmount + shippingFee);
 
     return (
         <>
@@ -324,10 +331,23 @@ function CartContent() {
                                         )}
 
                                         <div className="flex justify-between text-muted">
-                                            <span>Shipping Fee</span>
-                                            <span className="text-xs text-emerald-500 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">
-                                                Islandwide Free
+                                            <span>
+                                                Shipping Fee
+                                                {shippingSummary?.city ? ` (${shippingSummary.city})` : ""}
                                             </span>
+                                            {shippingSummary?.fee === null && shippingSummary?.mode === "city_wise" ? (
+                                                <span className="text-xs text-amber-500 font-semibold bg-amber-500/10 px-2 py-0.5 rounded">
+                                                    Calculated at checkout
+                                                </span>
+                                            ) : shippingFee > 0 ? (
+                                                <span className="text-fg font-semibold">
+                                                    {formatPrice(shippingFee)}
+                                                </span>
+                                            ) : (
+                                                <span className="text-xs text-emerald-500 font-semibold bg-emerald-500/10 px-2 py-0.5 rounded">
+                                                    Islandwide Free
+                                                </span>
+                                            )}
                                         </div>
 
                                         <div className="flex justify-between text-muted">

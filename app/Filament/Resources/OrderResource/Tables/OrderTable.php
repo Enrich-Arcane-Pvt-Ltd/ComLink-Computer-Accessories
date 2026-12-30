@@ -2,9 +2,14 @@
 
 namespace App\Filament\Resources\OrderResource\Tables;
 
+use App\Models\CourierService;
 use App\Models\Order;
+use Filament\Forms;
+use Filament\Notifications\Notification;
 use Filament\Tables;
 use Filament\Tables\Table;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Cache;
 
 class OrderTable
 {
@@ -45,9 +50,15 @@ class OrderTable
                         'Packaging' => 'Packaging',
                         'Shipping' => 'Shipping',
                         'Delivered' => 'Delivered',
+                        'Cancelled' => 'Cancelled',
                     ])
                     ->selectablePlaceholder(false)
                     ->sortable(),
+
+                Tables\Columns\TextColumn::make('courier_name')
+                    ->label('Courier')
+                    ->placeholder('—')
+                    ->toggleable(isToggledHiddenByDefault: false),
 
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Placed At')
@@ -63,7 +74,28 @@ class OrderTable
                         'Packaging' => 'Packaging',
                         'Shipping' => 'Shipping',
                         'Delivered' => 'Delivered',
+                        'Cancelled' => 'Cancelled',
                     ]),
+                Tables\Filters\SelectFilter::make('payment_type')
+                    ->label('Payment Method')
+                    ->options([
+                        'online' => 'Online Payment',
+                        'cod' => 'Cash on Delivery',
+                    ])
+                    ->query(function (Builder $query, array $data) {
+                        if (($data['value'] ?? null) === 'cod') {
+                            return $query->where(function (Builder $q) {
+                                $q->where('payment_method', 'like', '%Cash on Delivery%')
+                                    ->orWhere('payment_method', 'COD');
+                            });
+                        }
+                        if (($data['value'] ?? null) === 'online') {
+                            return $query->where('payment_method', 'not like', '%Cash on Delivery%')
+                                ->where('payment_method', '!=', 'COD');
+                        }
+
+                        return $query;
+                    }),
                 Tables\Filters\TernaryFilter::make('is_guest')
                     ->label('Customer Type')
                     ->placeholder('All Customers')
@@ -71,11 +103,60 @@ class OrderTable
                     ->falseLabel('Registered Customers'),
             ])
             ->actions([
+                Tables\Actions\Action::make('shipOrder')
+                    ->label('Ship')
+                    ->icon('heroicon-o-truck')
+                    ->color('primary')
+                    ->visible(fn (Order $record) => in_array($record->status, ['Processing', 'Packaging'], true))
+                    ->fillForm(fn (Order $record): array => [
+                        'courier_service_id' => $record->courier_service_id ?? CourierService::where('is_active', true)->value('id'),
+                        'tracking_number' => $record->tracking_number,
+                    ])
+                    ->form([
+                        Forms\Components\Select::make('courier_service_id')
+                            ->label('Select Courier Service')
+                            ->options(fn () => CourierService::where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
+                            ->required()
+                            ->searchable()
+                            ->native(false),
+                        Forms\Components\TextInput::make('tracking_number')
+                            ->label('Tracking Number (Optional)')
+                            ->maxLength(100),
+                    ])
+                    ->action(function (Order $record, array $data): void {
+                        $courier = CourierService::find($data['courier_service_id']);
+                        $record->update([
+                            'status' => 'Shipping',
+                            'courier_service_id' => $courier?->id,
+                            'courier_name' => $courier?->name ?? $record->courier_name,
+                            'tracking_number' => $data['tracking_number'] ?: $record->tracking_number,
+                        ]);
+
+                        Notification::make()
+                            ->title("Order #{$record->order_number} marked as Shipping via {$courier?->name}")
+                            ->success()
+                            ->send();
+                    }),
+                Tables\Actions\Action::make('confirmCod')
+                    ->label('Confirm COD')
+                    ->icon('heroicon-o-banknotes')
+                    ->color('success')
+                    ->visible(fn (Order $record) => $record->isCod() && $record->payment_status !== 'Paid' && $record->status !== 'Cancelled')
+                    ->requiresConfirmation()
+                    ->action(function (Order $record): void {
+                        $record->confirmCodPayment();
+                        Cache::forget('nav_badge_cod_pending');
+
+                        Notification::make()
+                            ->title("COD Payment Confirmed (#{$record->order_number})")
+                            ->success()
+                            ->send();
+                    }),
                 Tables\Actions\Action::make('refund')
                     ->label('Refund')
                     ->icon('heroicon-o-receipt-refund')
                     ->color('warning')
-                    ->visible(fn ($record) => $record->payment_status === 'Paid' && $record->refund_status !== 'full')
+                    ->visible(fn ($record) => $record->isPaidOrDeliveredCod() && $record->refund_status !== 'full')
                     ->url(fn ($record) => \App\Filament\Resources\CustomerReturnResource\CustomerReturnResource::getUrl('create') . '?order_id=' . $record->id),
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),

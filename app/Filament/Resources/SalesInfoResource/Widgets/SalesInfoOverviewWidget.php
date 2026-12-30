@@ -147,6 +147,10 @@ class SalesInfoOverviewWidget extends Widget
         $grossRevenue = (float) $orders->sum('total_amount');
         $refundedTotal = (float) $orders->sum('refunded_amount');
         $totalRevenue = max(0.0, $grossRevenue - $refundedTotal);
+        $codOrders = $orders->filter(fn (Order $o) => $o->isCod());
+        $onlineOrders = $orders->reject(fn (Order $o) => $o->isCod());
+        $codRevenue = max(0.0, (float) $codOrders->sum('total_amount') - (float) $codOrders->sum('refunded_amount'));
+        $onlineRevenue = max(0.0, (float) $onlineOrders->sum('total_amount') - (float) $onlineOrders->sum('refunded_amount'));
         $totalOrders = (int) $orders->count();
         $avgOrderValue = $totalOrders > 0 ? ($totalRevenue / $totalOrders) : 0;
 
@@ -265,6 +269,8 @@ class SalesInfoOverviewWidget extends Widget
             'from' => $from,
             'to' => $to,
             'totalRevenue' => $totalRevenue,
+            'onlineRevenue' => $onlineRevenue,
+            'codRevenue' => $codRevenue,
             'totalOrders' => $totalOrders,
             'avgOrderValue' => $avgOrderValue,
             'totalUnits' => $totalUnits,

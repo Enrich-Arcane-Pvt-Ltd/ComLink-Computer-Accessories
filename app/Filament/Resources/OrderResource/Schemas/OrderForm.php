@@ -25,6 +25,7 @@ class OrderForm
                             'Packaging' => 'Packaging',
                             'Shipping' => 'Shipping',
                             'Delivered' => 'Delivered',
+                            'Cancelled' => 'Cancelled',
                         ])
                         ->required()
                         ->native(false)

@@ -10,7 +10,7 @@ class DatabaseSeeder extends Seeder
     use WithoutModelEvents;
 
     /**
-     * Seed the application's database.
+     * Seed the application's database in dependency order (idempotent for production).
      */
     public function run(): void
     {
@@ -18,7 +18,8 @@ class DatabaseSeeder extends Seeder
             UserSeeder::class,
             SystemSettingSeeder::class,
             FaqSeeder::class,
-            ProductSpecificationSeeder::class,
+            TestimonialAndFaqSeeder::class,
+            CatalogSeeder::class,
         ]);
     }
 }

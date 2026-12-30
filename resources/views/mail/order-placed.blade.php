@@ -10,6 +10,9 @@ Your order **#{{ $order->order_number }}** has been confirmed and is currently *
 **Order Status:** {{ $order->status }}<br>
 **Payment Method:** {{ $order->payment_method }} ({{ $order->payment_status }})<br>
 **Total Amount:** Rs. {{ number_format((float) $order->total_amount, 2) }}<br>
+@if($order->isCod() && $order->payment_status !== 'Paid')
+**Cash on Delivery Notice:** Please keep **Rs. {{ number_format((float) $order->total_amount, 2) }}** ready to pay upon delivery.<br>
+@endif
 @if($order->courier_name && $order->tracking_number)
 **Courier & Tracking:** {{ $order->courier_name }} — `{{ $order->tracking_number }}`<br>
 @endif

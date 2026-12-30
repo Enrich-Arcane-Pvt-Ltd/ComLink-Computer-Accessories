@@ -1,6 +1,8 @@
 import InputError from '@/Components/InputError';
 import InputLabel from '@/Components/InputLabel';
 import TextInput from '@/Components/TextInput';
+import LocationCombobox from '@/Components/common/LocationCombobox';
+import { useSriLankaLocations } from '@/hooks/useSriLankaLocations';
 import { Transition } from '@headlessui/react';
 import { Link, useForm, usePage } from '@inertiajs/react';
 import { FormEventHandler } from 'react';
@@ -19,6 +21,7 @@ export default function UpdateProfileInformation({
     className?: string;
 }) {
     const user = usePage().props.auth.user as any;
+    const { provincesMap, provinceList, getCitiesForProvince } = useSriLankaLocations();
 
     const { data, setData, patch, errors, processing, recentlySuccessful } =
         useForm({
@@ -166,32 +169,43 @@ export default function UpdateProfileInformation({
                         <InputError className="mt-1.5" message={errors.address_line_2} />
                     </div>
 
-                    {/* City, State & Postal Code Grid */}
+                    {/* State / Province FIRST, then City / Town, then Postal Code */}
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                         <div>
-                            <InputLabel htmlFor="city" value="City / Town" />
-                            <TextInput
-                                id="city"
-                                className="mt-1.5"
-                                value={data.city}
-                                onChange={(e) => setData('city', e.target.value)}
-                                placeholder="Colombo"
-                                autoComplete="address-level2"
-                            />
-                            <InputError className="mt-1.5" message={errors.city} />
+                            <InputLabel htmlFor="state" value="State / Province" />
+                            <div className="mt-1.5">
+                                <LocationCombobox
+                                    id="state"
+                                    value={data.state}
+                                    onChange={(val) => {
+                                        setData((prev) => ({
+                                            ...prev,
+                                            state: val,
+                                            city:
+                                                val && provincesMap[val] && !provincesMap[val].includes(prev.city)
+                                                    ? ''
+                                                    : prev.city,
+                                        }));
+                                    }}
+                                    options={provinceList}
+                                    placeholder="Select Province"
+                                />
+                            </div>
+                            <InputError className="mt-1.5" message={errors.state} />
                         </div>
 
                         <div>
-                            <InputLabel htmlFor="state" value="State / Province" />
-                            <TextInput
-                                id="state"
-                                className="mt-1.5"
-                                value={data.state}
-                                onChange={(e) => setData('state', e.target.value)}
-                                placeholder="Western Province"
-                                autoComplete="address-level1"
-                            />
-                            <InputError className="mt-1.5" message={errors.state} />
+                            <InputLabel htmlFor="city" value="City / Town" />
+                            <div className="mt-1.5">
+                                <LocationCombobox
+                                    id="city"
+                                    value={data.city}
+                                    onChange={(val) => setData('city', val)}
+                                    options={getCitiesForProvince(data.state)}
+                                    placeholder="Select or type City"
+                                />
+                            </div>
+                            <InputError className="mt-1.5" message={errors.city} />
                         </div>
 
                         <div>
