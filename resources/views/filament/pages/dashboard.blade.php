@@ -285,6 +285,105 @@
                 max-width: 340px;
                 line-height: 1.3;
             }
+            /* ============ Live Action Center ============ */
+            .cl-alerts-grid {
+                display: grid;
+                grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+                gap: 12px;
+            }
+            .cl-alert-tile {
+                position: relative;
+                display: flex;
+                align-items: center;
+                gap: 12px;
+                padding: 12px 14px;
+                border-radius: 14px;
+                background: var(--cl-card);
+                border: 1px solid var(--cl-border);
+                box-shadow: var(--cl-shadow);
+                text-decoration: none;
+                color: var(--cl-text);
+                overflow: hidden;
+                transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+            }
+            .cl-alert-tile::before {
+                content: "";
+                position: absolute;
+                left: 0;
+                top: 0;
+                bottom: 0;
+                width: 3px;
+                background: var(--t);
+                opacity: .85;
+            }
+            .cl-alert-tile:hover {
+                transform: translateY(-2px);
+                border-color: color-mix(in srgb, var(--t) 45%, var(--cl-border));
+            }
+            .cl-alert-icon {
+                position: relative;
+                display: inline-flex;
+                align-items: center;
+                justify-content: center;
+                width: 36px;
+                height: 36px;
+                border-radius: 10px;
+                flex-shrink: 0;
+                color: var(--t);
+                background: color-mix(in srgb, var(--t) 13%, transparent);
+                border: 1px solid color-mix(in srgb, var(--t) 25%, transparent);
+            }
+            .cl-alert-icon svg { width: 18px; height: 18px; }
+            .cl-alert-pulse {
+                position: absolute;
+                top: -2px;
+                right: -2px;
+                width: 8px;
+                height: 8px;
+                border-radius: 999px;
+                background: var(--t);
+                box-shadow: 0 0 0 2px var(--cl-card);
+            }
+            .cl-alert-pulse::after {
+                content: "";
+                position: absolute;
+                inset: -3px;
+                border-radius: 999px;
+                border: 1.5px solid var(--t);
+                animation: cl-ping 1.8s cubic-bezier(0, 0, .2, 1) infinite;
+            }
+            @keyframes cl-ping {
+                0% { transform: scale(.8); opacity: .9; }
+                75%, 100% { transform: scale(1.9); opacity: 0; }
+            }
+            .cl-alert-body { min-width: 0; flex: 1; }
+            .cl-alert-title {
+                font-size: 13px;
+                font-weight: 700;
+                line-height: 1.25;
+                color: var(--cl-text);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .cl-alert-title span { color: var(--t); }
+            .cl-alert-sub {
+                margin-top: 2px;
+                font-size: 11.5px;
+                color: var(--cl-muted);
+                white-space: nowrap;
+                overflow: hidden;
+                text-overflow: ellipsis;
+            }
+            .cl-alert-arrow {
+                flex-shrink: 0;
+                color: var(--cl-faint);
+                transition: transform .18s ease, color .18s ease;
+            }
+            .cl-alert-tile:hover .cl-alert-arrow {
+                transform: translateX(3px);
+                color: var(--t);
+            }
         </style>
 
         {{-- ============ 1. Header ============ --}}
@@ -304,6 +403,116 @@
                 </a>
             </div>
         </div>
+
+        {{-- ============ 1b. Live Action Center ============ --}}
+        @php
+            $hasAlerts = ($processingOrdersCount ?? 0) > 0
+                || ($todayOrdersCount ?? 0) > 0
+                || ($pendingRefundsCount ?? 0) > 0
+                || ($pendingCodCount ?? 0) > 0
+                || ($pendingInquiriesCount ?? 0) > 0
+                || ($delayedDispatchCount ?? 0) > 0
+                || (($stockStats['outOfStock'] ?? 0) > 0);
+        @endphp
+        @if($hasAlerts)
+            <div class="cl-alerts-grid">
+                @if(($processingOrdersCount ?? 0) > 0)
+                    <a href="{{ $allOrdersUrl }}?tableFilters[status][value]=Processing" class="cl-alert-tile t-cyan">
+                        <span class="cl-alert-icon">
+                            <span class="cl-alert-pulse"></span>
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $processingOrdersCount }}</span> {{ \Illuminate\Support\Str::plural('New Order', $processingOrdersCount) }}</div>
+                            <div class="cl-alert-sub">
+                                @if(!empty($latestProcessingOrder))
+                                    Latest: #{{ $latestProcessingOrder['order_number'] }} • {{ $latestProcessingOrder['customer_name'] }}
+                                @else
+                                    Awaiting processing
+                                @endif
+                            </div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @elseif(($todayOrdersCount ?? 0) > 0)
+                    <a href="{{ $allOrdersUrl }}" class="cl-alert-tile t-green">
+                        <span class="cl-alert-icon">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $todayOrdersCount }}</span> {{ \Illuminate\Support\Str::plural('Order', $todayOrdersCount) }} Today</div>
+                            <div class="cl-alert-sub">All orders up to date</div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @endif
+
+                @if(($delayedDispatchCount ?? 0) > 0)
+                    <a href="{{ $allOrdersUrl }}?tableFilters[delayed_dispatch][isActive]=1" class="cl-alert-tile t-amber">
+                        <span class="cl-alert-icon">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $delayedDispatchCount }}</span> Delayed {{ \Illuminate\Support\Str::plural('Dispatch', $delayedDispatchCount) }}</div>
+                            <div class="cl-alert-sub">&gt;24h in Processing / Packaging</div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @endif
+
+                @if(($pendingRefundsCount ?? 0) > 0)
+                    <a href="{{ $customerRefundsUrl }}" class="cl-alert-tile t-amber">
+                        <span class="cl-alert-icon">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $pendingRefundsCount }}</span> {{ \Illuminate\Support\Str::plural('Refund Request', $pendingRefundsCount) }}</div>
+                            <div class="cl-alert-sub">Pending admin review</div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @endif
+
+                @if(($pendingInquiriesCount ?? 0) > 0)
+                    <a href="{{ $contactInquiriesUrl }}" class="cl-alert-tile t-blue">
+                        <span class="cl-alert-icon">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $pendingInquiriesCount }}</span> Contact {{ \Illuminate\Support\Str::plural('Inquiry', $pendingInquiriesCount) }}</div>
+                            <div class="cl-alert-sub">Awaiting reply</div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @endif
+
+                @if(($pendingCodCount ?? 0) > 0)
+                    <a href="{{ $codSettlementsUrl }}" class="cl-alert-tile t-violet">
+                        <span class="cl-alert-icon">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $pendingCodCount }}</span> Pending COD</div>
+                            <div class="cl-alert-sub">Rs. {{ $compact($pendingCodSales ?? 0) }} to collect</div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @endif
+
+                @if(($stockStats['outOfStock'] ?? 0) > 0)
+                    <a href="{{ $stockCountUrl }}" class="cl-alert-tile t-red">
+                        <span class="cl-alert-icon">
+                            <svg fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z"/></svg>
+                        </span>
+                        <div class="cl-alert-body">
+                            <div class="cl-alert-title"><span>{{ $stockStats['outOfStock'] }}</span> Out of Stock</div>
+                            <div class="cl-alert-sub">Needs restock via GRN</div>
+                        </div>
+                        <svg class="cl-alert-arrow" width="16" height="16" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
+                    </a>
+                @endif
+            </div>
+        @endif
 
         {{-- ============ 2. KPI cards ============ --}}
         <div class="cl-kpis">

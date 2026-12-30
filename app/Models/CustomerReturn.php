@@ -58,6 +58,39 @@ class CustomerReturn extends Model
             ->dontSubmitEmptyLogs();
     }
 
+    protected static function booted(): void
+    {
+        static::created(function (CustomerReturn $customerReturn): void {
+            \Illuminate\Support\Facades\Cache::forget('admin_dashboard_baseline');
+
+            if ($customerReturn->status !== 'pending') {
+                return;
+            }
+
+            try {
+                $admins = User::adminPanelUsers();
+                if ($admins->isNotEmpty()) {
+                    $orderNumber = $customerReturn->order?->order_number ?? ('#' . $customerReturn->order_id);
+                    \Filament\Notifications\Notification::make()
+                        ->title("New Refund Request ({$customerReturn->return_number})")
+                        ->body("Order {$orderNumber} — Rs. " . number_format((float) $customerReturn->refund_amount, 2) . " ({$customerReturn->reason}).")
+                        ->icon('heroicon-o-receipt-refund')
+                        ->warning()
+                        ->actions([
+                            \Filament\Notifications\Actions\Action::make('review')
+                                ->label('Review Refunds')
+                                ->url(\App\Filament\Resources\CustomerReturnResource\CustomerReturnResource::getUrl('index')),
+                        ])
+                        ->sendToDatabase($admins);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to send refund admin notification: ' . $e->getMessage());
+            }
+        });
+        static::updated(fn () => \Illuminate\Support\Facades\Cache::forget('admin_dashboard_baseline'));
+        static::deleted(fn () => \Illuminate\Support\Facades\Cache::forget('admin_dashboard_baseline'));
+    }
+
     public function order(): BelongsTo
     {
         return $this->belongsTo(Order::class);
