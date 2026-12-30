@@ -106,18 +106,23 @@ class Dashboard extends BaseDashboard
                 });
             $codSales = max(0.0, (float) (clone $paidCodQuery)->sum(DB::raw('total_amount - COALESCE(refunded_amount, 0)')));
 
-            $pendingCodSales = max(0.0, (float) Order::where('payment_status', '!=', 'Paid')
+            $pendingCodQuery = Order::where('payment_status', '!=', 'Paid')
                 ->where('status', '!=', 'Cancelled')
                 ->where(function ($q) {
                     $q->where('payment_method', 'like', '%Cash on Delivery%')
                         ->orWhere('payment_method', 'COD');
-                })
-                ->sum('total_amount'));
+                });
+            $pendingCodSales = max(0.0, (float) (clone $pendingCodQuery)->sum('total_amount'));
+            $pendingCodCount = (clone $pendingCodQuery)->count();
 
             $paidOnlineQuery = Order::where('payment_status', 'Paid')
                 ->where('payment_method', 'not like', '%Cash on Delivery%')
                 ->where('payment_method', '!=', 'COD');
             $onlineSales = max(0.0, (float) (clone $paidOnlineQuery)->sum(DB::raw('total_amount - COALESCE(refunded_amount, 0)')));
+
+            $latestProcessingOrder = Order::where('status', 'Processing')
+                ->latest('id')
+                ->first(['id', 'order_number', 'customer_name', 'total_amount', 'payment_method']);
 
             return [
                 'categoriesCount' => Category::whereNull('parent_id')->count(),
@@ -127,9 +132,22 @@ class Dashboard extends BaseDashboard
                 'ordersCount' => Order::count(),
                 'paidOrdersCount' => Order::where('payment_status', 'Paid')->count(),
                 'pendingOrdersCount' => Order::where('payment_status', '!=', 'Paid')->count(),
+                'processingOrdersCount' => Order::where('status', 'Processing')->count(),
+                'todayOrdersCount' => Order::whereDate('created_at', today())->count(),
+                'latestProcessingOrder' => $latestProcessingOrder ? [
+                    'order_number' => $latestProcessingOrder->order_number,
+                    'customer_name' => $latestProcessingOrder->customer_name,
+                    'total_amount' => (float) $latestProcessingOrder->total_amount,
+                ] : null,
+                'pendingRefundsCount' => \App\Models\CustomerReturn::where('status', 'pending')->count(),
+                'pendingInquiriesCount' => \App\Models\ContactInquiry::where('status', 'pending')->count(),
+                'delayedDispatchCount' => Order::whereIn('status', ['Processing', 'Packaging'])
+                    ->where('created_at', '<=', now()->subHours(24))
+                    ->count(),
                 'onlineSales' => $onlineSales,
                 'codSales' => $codSales,
                 'pendingCodSales' => $pendingCodSales,
+                'pendingCodCount' => $pendingCodCount,
             ];
         });
 
@@ -539,6 +557,16 @@ class Dashboard extends BaseDashboard
             'onlineSales' => $baseline['onlineSales'] ?? 0.0,
             'codSales' => $baseline['codSales'] ?? 0.0,
             'pendingCodSales' => $baseline['pendingCodSales'] ?? 0.0,
+            'pendingCodCount' => $baseline['pendingCodCount'] ?? 0,
+            'processingOrdersCount' => $baseline['processingOrdersCount'] ?? 0,
+            'todayOrdersCount' => $baseline['todayOrdersCount'] ?? 0,
+            'latestProcessingOrder' => $baseline['latestProcessingOrder'] ?? null,
+            'pendingRefundsCount' => $baseline['pendingRefundsCount'] ?? 0,
+            'pendingInquiriesCount' => $baseline['pendingInquiriesCount'] ?? 0,
+            'delayedDispatchCount' => $baseline['delayedDispatchCount'] ?? 0,
+            'customerRefundsUrl' => \App\Filament\Resources\CustomerReturnResource\CustomerReturnResource::getUrl('index'),
+            'codSettlementsUrl' => \App\Filament\Resources\CodSettlementResource\CodSettlementResource::getUrl('index'),
+            'contactInquiriesUrl' => \App\Filament\Resources\ContactInquiryResource\ContactInquiryResource::getUrl('index'),
 
             // Top Low Stock Inventory Section
             'topLowStockProducts' => $topLowStockProducts,

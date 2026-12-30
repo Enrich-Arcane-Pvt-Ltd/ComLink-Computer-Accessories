@@ -63,11 +63,22 @@ class OrderTable
                 Tables\Columns\TextColumn::make('created_at')
                     ->label('Placed At')
                     ->dateTime('M d, Y h:i A', timezone: config('app.timezone', 'Asia/Colombo'))
+                    ->description(fn (Order $record) => in_array($record->status, ['Processing', 'Packaging']) && $record->created_at?->lte(now()->subHours(24))
+                        ? '⏰ Delayed dispatch (>24h)'
+                        : null)
+                    ->color(fn (Order $record) => in_array($record->status, ['Processing', 'Packaging']) && $record->created_at?->lte(now()->subHours(24))
+                        ? 'warning'
+                        : null)
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: false),
             ])
             ->defaultSort('created_at', 'desc')
             ->filters([
+                Tables\Filters\Filter::make('delayed_dispatch')
+                    ->label('Delayed Dispatch (>24h)')
+                    ->query(fn (Builder $query): Builder => $query
+                        ->whereIn('status', ['Processing', 'Packaging'])
+                        ->where('created_at', '<=', now()->subHours(24))),
                 Tables\Filters\SelectFilter::make('status')
                     ->options([
                         'Processing' => 'Processing',

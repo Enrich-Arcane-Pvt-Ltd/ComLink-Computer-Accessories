@@ -118,6 +118,13 @@ class User extends Authenticatable implements FilamentUser, HasAvatar
         return false;
     }
 
+    public static function adminPanelUsers()
+    {
+        return static::where('status', 'active')
+            ->whereIn('role', ['super-admin', 'admin'])
+            ->get();
+    }
+
     public function getFilamentName(): string
     {
         return trim("{$this->first_name} {$this->last_name}") ?: $this->username ?: 'User';

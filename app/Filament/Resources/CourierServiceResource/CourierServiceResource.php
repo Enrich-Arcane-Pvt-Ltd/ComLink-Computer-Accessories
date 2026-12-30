@@ -4,6 +4,7 @@ namespace App\Filament\Resources\CourierServiceResource;
 
 use App\Filament\Resources\CourierServiceResource\Pages;
 use App\Filament\Resources\CourierServiceResource\RelationManagers\OrdersRelationManager;
+use App\Filament\Resources\CourierServiceResource\Widgets\CourierStatsOverview;
 use App\Models\CourierService;
 use Filament\Forms;
 use Filament\Forms\Form;
@@ -11,8 +12,10 @@ use Filament\Infolists;
 use Filament\Infolists\Infolist;
 use Filament\Resources\Resource;
 use Filament\Tables;
+use Filament\Tables\Enums\FiltersLayout;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Carbon;
 
 class CourierServiceResource extends Resource
 {
@@ -94,13 +97,35 @@ class CourierServiceResource extends Resource
         ]);
     }
 
+    public static function applyOrderPeriodScope(Builder $query, array $data): Builder
+    {
+        $range = $data['range'] ?? 'all_time';
+        $tz = config('app.timezone', 'Asia/Colombo');
+
+        return match ($range) {
+            'daily' => $query->whereBetween('created_at', [
+                Carbon::today($tz)->startOfDay(),
+                Carbon::today($tz)->endOfDay(),
+            ]),
+            'weekly' => $query->where('created_at', '>=', Carbon::now($tz)->subDays(6)->startOfDay()),
+            'monthly' => $query->whereBetween('created_at', [
+                Carbon::now($tz)->startOfMonth(),
+                Carbon::now($tz)->endOfMonth(),
+            ]),
+            'annually' => $query->whereBetween('created_at', [
+                Carbon::now($tz)->startOfYear(),
+                Carbon::now($tz)->endOfYear(),
+            ]),
+            'custom' => $query
+                ->when(! empty($data['from']), fn (Builder $q) => $q->where('created_at', '>=', Carbon::parse($data['from'], $tz)->startOfDay()))
+                ->when(! empty($data['to']), fn (Builder $q) => $q->where('created_at', '<=', Carbon::parse($data['to'], $tz)->endOfDay())),
+            default => $query,
+        };
+    }
+
     public static function table(Table $table): Table
     {
         return $table
-            ->modifyQueryUsing(fn (Builder $query) => $query->withCount([
-                'orders',
-                'orders as completed_orders_count' => fn (Builder $q) => $q->where('status', 'Delivered'),
-            ]))
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Courier Service')
@@ -112,19 +137,73 @@ class CourierServiceResource extends Resource
                     ->placeholder('—'),
                 Tables\Columns\TextColumn::make('orders_count')
                     ->label('Assigned / Completed Orders')
-                    ->formatStateUsing(fn ($state) => "{$state} Assigned")
-                    ->description(fn (CourierService $record) => ((int) ($record->completed_orders_count ?? 0)) . ' Completed (Delivered)')
+                    ->formatStateUsing(fn ($state) => (int) $state . ' Assigned')
+                    ->description(fn (CourierService $record) => ((int) ($record->completed_orders_count ?? 0)) . ' Completed (Delivered)'
+                        . ' • ' . ((int) ($record->in_progress_orders_count ?? 0)) . ' In Progress')
                     ->badge()
                     ->color('info')
+                    ->sortable(),
+                Tables\Columns\TextColumn::make('total_orders_amount')
+                    ->label('Order Value')
+                    ->formatStateUsing(fn ($state) => 'Rs. ' . number_format((float) ($state ?? 0), 2))
+                    ->weight('semibold')
                     ->sortable(),
                 Tables\Columns\ToggleColumn::make('is_active')
                     ->label('Active'),
             ])
+            ->filters([
+                Tables\Filters\Filter::make('period')
+                    ->form([
+                        Forms\Components\Select::make('range')
+                            ->label('Time Period')
+                            ->options([
+                                'all_time' => 'All Time',
+                                'daily' => 'Daily (Today)',
+                                'weekly' => 'Weekly (7 Days)',
+                                'monthly' => 'Monthly (This Month)',
+                                'annually' => 'Annually (This Year)',
+                                'custom' => 'Custom Date Range',
+                            ])
+                            ->default('all_time')
+                            ->native(false)
+                            ->live(),
+                        Forms\Components\DatePicker::make('from')
+                            ->label('From Date')
+                            ->visible(fn (Forms\Get $get) => $get('range') === 'custom'),
+                        Forms\Components\DatePicker::make('to')
+                            ->label('To Date')
+                            ->visible(fn (Forms\Get $get) => $get('range') === 'custom'),
+                    ])
+                    ->columns(3)
+                    ->columnSpan(2)
+                    ->query(function (Builder $query, array $data): Builder {
+                        return $query->withCount([
+                            'orders' => fn (Builder $q) => static::applyOrderPeriodScope($q, $data),
+                            'orders as completed_orders_count' => fn (Builder $q) => static::applyOrderPeriodScope($q->where('status', 'Delivered'), $data),
+                            'orders as in_progress_orders_count' => fn (Builder $q) => static::applyOrderPeriodScope($q->whereIn('status', ['Processing', 'Packaging', 'Shipping']), $data),
+                        ])->withSum([
+                            'orders as total_orders_amount' => fn (Builder $q) => static::applyOrderPeriodScope($q->where('status', '!=', 'Cancelled'), $data),
+                        ], 'total_amount');
+                    }),
+                Tables\Filters\SelectFilter::make('id')
+                    ->label('Courier Service')
+                    ->options(fn () => CourierService::orderBy('name')->pluck('name', 'id')->toArray())
+                    ->placeholder('All Courier Services')
+                    ->searchable(),
+            ], layout: FiltersLayout::AboveContent)
+            ->filtersFormColumns(3)
             ->actions([
                 Tables\Actions\ViewAction::make(),
                 Tables\Actions\EditAction::make(),
                 Tables\Actions\DeleteAction::make(),
             ]);
+    }
+
+    public static function getWidgets(): array
+    {
+        return [
+            CourierStatsOverview::class,
+        ];
     }
 
     public static function getRelations(): array

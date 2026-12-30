@@ -726,9 +726,15 @@ function OrdersContent({ orders, guestToken = null }: OrdersPageProps) {
                                             </div>
                                             <div className="flex justify-between text-muted">
                                                 <span>Shipping</span>
-                                                <span className="text-emerald-500 font-medium">
-                                                    Islandwide Free
-                                                </span>
+                                                {(selectedOrder.shippingFee ?? 0) > 0 ? (
+                                                    <span className="text-fg font-medium">
+                                                        {formatPrice(selectedOrder.shippingFee)}
+                                                    </span>
+                                                ) : (
+                                                    <span className="text-emerald-500 font-medium">
+                                                        Free
+                                                    </span>
+                                                )}
                                             </div>
                                             <div className="flex justify-between text-fg font-bold pt-2 border-t border-border mt-1">
                                                 <span>Total Amount</span>

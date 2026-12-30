@@ -72,6 +72,26 @@ class Order extends Model
         static::created(function (Order $order): void {
             Cache::forget('admin_dashboard_baseline');
             Cache::forget('nav_badge_cod_pending');
+
+            try {
+                $admins = User::adminPanelUsers();
+                if ($admins->isNotEmpty()) {
+                    $methodLabel = $order->isCod() ? 'COD' : 'Online';
+                    \Filament\Notifications\Notification::make()
+                        ->title("New Order #{$order->order_number}")
+                        ->body("{$order->customer_name} placed a {$methodLabel} order for Rs. " . number_format((float) $order->total_amount, 2) . '.')
+                        ->icon('heroicon-o-shopping-bag')
+                        ->info()
+                        ->actions([
+                            \Filament\Notifications\Actions\Action::make('view')
+                                ->label('View Order')
+                                ->url(\App\Filament\Resources\OrderResource\OrderResource::getUrl('view', ['record' => $order])),
+                        ])
+                        ->sendToDatabase($admins);
+                }
+            } catch (\Throwable $e) {
+                \Illuminate\Support\Facades\Log::warning('Failed to send new order admin notification: ' . $e->getMessage());
+            }
         });
 
         static::deleted(function (Order $order): void {

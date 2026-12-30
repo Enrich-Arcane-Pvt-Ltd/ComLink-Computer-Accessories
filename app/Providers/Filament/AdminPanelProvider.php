@@ -99,6 +99,11 @@ class AdminPanelProvider extends PanelProvider
                 'FAQ Management',
             ])
             ->databaseNotifications()
+            ->databaseNotificationsPolling('15s')
+            ->renderHook(
+                \Filament\View\PanelsRenderHook::BODY_END,
+                fn (): \Illuminate\Contracts\View\View => view('filament.components.notification-sound'),
+            )
 
             ->discoverWidgets(in: app_path('Filament/Widgets'), for: 'App\\Filament\\Widgets')
             ->widgets([])
