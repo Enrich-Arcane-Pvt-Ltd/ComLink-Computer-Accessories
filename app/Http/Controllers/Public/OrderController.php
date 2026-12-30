@@ -196,6 +196,7 @@ class OrderController extends Controller
             'courier' => [
                 'name' => $o->courier_name ?: 'Pronto Courier Service',
                 'trackingNumber' => $o->tracking_number ?: ('PRN-LK-'.$o->id),
+                'trackingUrl' => $o->tracking_url,
             ],
             'items' => $o->items->map(function ($item) {
                 return [

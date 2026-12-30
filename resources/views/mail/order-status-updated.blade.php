@@ -10,7 +10,7 @@ There is an update on your order **#{{ $order->order_number }}**:
 **Previous Status:** {{ $previousStatus }}<br>
 **Current Status:** **{{ $newStatus }}**<br>
 @if($order->courier_name && $order->tracking_number)
-**Courier & Tracking:** {{ $order->courier_name }} — `{{ $order->tracking_number }}`<br>
+**Courier & Tracking:** {{ $order->courier_name }} — `{{ $order->tracking_number }}`@if(!empty($trackingUrl)) ([Track Package]({{ $trackingUrl }}))@endif<br>
 @endif
 **Total Amount:** Rs. {{ number_format((float) $order->total_amount, 2) }}
 @endcomponent

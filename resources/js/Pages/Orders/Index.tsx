@@ -90,6 +90,7 @@ export interface OrderData {
     courier?: {
         name: string;
         trackingNumber: string;
+        trackingUrl?: string | null;
     };
     items: OrderItem[];
 }
@@ -712,6 +713,32 @@ function OrdersContent({ orders, guestToken = null }: OrdersPageProps) {
                                                 <Phone className="w-3 h-3 text-muted" />
                                                 {selectedOrder.shippingAddress.phone}
                                             </p>
+                                            {selectedOrder.courier && (
+                                                <div className="pt-2 mt-2 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
+                                                    <div>
+                                                        <span className="text-[10px] uppercase tracking-wider text-muted block">
+                                                            Courier & Tracking
+                                                        </span>
+                                                        <span className="font-semibold text-fg">
+                                                            {selectedOrder.courier.name}
+                                                        </span>
+                                                        <span className="text-muted ml-1.5 font-mono">
+                                                            #{selectedOrder.courier.trackingNumber}
+                                                        </span>
+                                                    </div>
+                                                    {selectedOrder.courier.trackingUrl && (
+                                                        <a
+                                                            href={selectedOrder.courier.trackingUrl}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-accent/15 text-accent font-bold text-[11px] hover:bg-accent/25 transition-colors"
+                                                        >
+                                                            <Truck className="w-3 h-3" />
+                                                            Track Package
+                                                        </a>
+                                                    )}
+                                                </div>
+                                            )}
                                         </div>
 
                                         <div className="p-4 rounded-2xl bg-muted/5 border border-border space-y-1 text-xs">

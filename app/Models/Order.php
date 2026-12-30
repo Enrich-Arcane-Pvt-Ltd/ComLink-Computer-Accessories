@@ -127,6 +127,19 @@ class Order extends Model
         return $this->belongsTo(CourierService::class);
     }
 
+    public function getTrackingUrlAttribute(): ?string
+    {
+        $base = trim((string) ($this->courierService?->tracking_url ?? ''));
+        $num = trim((string) ($this->tracking_number ?? ''));
+        if ($base === '' || $num === '') {
+            return null;
+        }
+
+        return str_contains($base, '{tracking}')
+            ? str_replace('{tracking}', urlencode($num), $base)
+            : rtrim($base, '/') . '/' . urlencode($num);
+    }
+
     public function isCod(): bool
     {
         return stripos((string) $this->payment_method, 'cash on delivery') !== false

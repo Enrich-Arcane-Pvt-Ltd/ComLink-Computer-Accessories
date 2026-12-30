@@ -42,17 +42,11 @@ class OrderTable
                     ->weight('bold')
                     ->color('info'),
 
-                // 4th column: Order Status
-                Tables\Columns\SelectColumn::make('status')
+                // 4th column: Order Status (inline dropdown with confirmation modal)
+                Tables\Columns\ViewColumn::make('status')
                     ->label('Order Status')
-                    ->options([
-                        'Processing' => 'Processing',
-                        'Packaging' => 'Packaging',
-                        'Shipping' => 'Shipping',
-                        'Delivered' => 'Delivered',
-                        'Cancelled' => 'Cancelled',
-                    ])
-                    ->selectablePlaceholder(false)
+                    ->view('filament.tables.columns.order-status-select')
+                    ->disabledClick()
                     ->sortable(),
 
                 Tables\Columns\TextColumn::make('courier_name')
@@ -114,6 +108,67 @@ class OrderTable
                     ->falseLabel('Registered Customers'),
             ])
             ->actions([
+                Tables\Actions\Action::make('updateStatus')
+                    ->label('Update Status')
+                    ->extraAttributes(['style' => 'display:none'])
+                    ->modalHeading(fn (Order $record): string => "Confirm Status Change (#{$record->order_number})")
+                    ->modalDescription(function (Order $record, $livewire): string {
+                        $next = $livewire->pendingStatus ?: $record->status;
+                        return "Are you sure you want to change order status from \"{$record->status}\" to \"{$next}\"? The customer will be notified via email.";
+                    })
+                    ->modalSubmitActionLabel('Confirm')
+                    ->modalCancelActionLabel('Cancel')
+                    ->fillForm(fn (Order $record, $livewire): array => [
+                        'status' => $livewire->pendingStatus ?: ($record->status ?? 'Processing'),
+                        'courier_service_id' => $record->courier_service_id ?? CourierService::where('is_active', true)->value('id'),
+                        'tracking_number' => $record->tracking_number,
+                    ])
+                    ->form([
+                        Forms\Components\Select::make('status')
+                            ->label('New Order Status')
+                            ->options([
+                                'Processing' => 'Processing',
+                                'Packaging' => 'Packaging',
+                                'Shipping' => 'Shipping',
+                                'Delivered' => 'Delivered',
+                                'Cancelled' => 'Cancelled',
+                            ])
+                            ->required()
+                            ->native(false)
+                            ->live(),
+                        Forms\Components\Select::make('courier_service_id')
+                            ->label('Courier Service (Required for Shipping)')
+                            ->options(fn () => CourierService::where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
+                            ->searchable()
+                            ->native(false)
+                            ->visible(fn (Forms\Get $get): bool => $get('status') === 'Shipping')
+                            ->required(fn (Forms\Get $get): bool => $get('status') === 'Shipping'),
+                        Forms\Components\TextInput::make('tracking_number')
+                            ->label('Tracking Number (Optional)')
+                            ->maxLength(100)
+                            ->visible(fn (Forms\Get $get): bool => $get('status') === 'Shipping'),
+                    ])
+                    ->action(function (Order $record, array $data, $livewire): void {
+                        $updates = ['status' => $data['status']];
+
+                        if ($data['status'] === 'Shipping' && ! empty($data['courier_service_id'])) {
+                            $courier = CourierService::find($data['courier_service_id']);
+                            $updates['courier_service_id'] = $courier?->id;
+                            $updates['courier_name'] = $courier?->name ?? $record->courier_name;
+                            if (! empty($data['tracking_number'])) {
+                                $updates['tracking_number'] = $data['tracking_number'];
+                            }
+                        }
+
+                        $record->update($updates);
+                        $livewire->pendingStatus = null;
+
+                        Notification::make()
+                            ->title("Order #{$record->order_number} updated to {$data['status']}")
+                            ->body(! empty($record->customer_email) ? 'Customer notification email has been queued/sent.' : null)
+                            ->success()
+                            ->send();
+                    }),
                 Tables\Actions\Action::make('shipOrder')
                     ->label('Ship')
                     ->icon('heroicon-o-truck')
