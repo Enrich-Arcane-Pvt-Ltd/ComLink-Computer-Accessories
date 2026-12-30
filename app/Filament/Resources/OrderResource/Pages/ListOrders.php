@@ -13,6 +13,14 @@ class ListOrders extends ListRecords
 {
     protected static string $resource = OrderResource::class;
 
+    public ?string $pendingStatus = null;
+
+    public function promptStatusChange(int|string $recordKey, string $newStatus): void
+    {
+        $this->pendingStatus = $newStatus;
+        $this->mountTableAction('updateStatus', (string) $recordKey);
+    }
+
     protected function getHeaderActions(): array
     {
         return [

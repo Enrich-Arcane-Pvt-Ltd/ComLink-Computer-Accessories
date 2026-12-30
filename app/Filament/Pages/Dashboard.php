@@ -112,7 +112,7 @@ class Dashboard extends BaseDashboard
                     $q->where('payment_method', 'like', '%Cash on Delivery%')
                         ->orWhere('payment_method', 'COD');
                 });
-            $pendingCodSales = max(0.0, (float) (clone $pendingCodQuery)->sum('total_amount'));
+            $pendingCodSales = max(0.0, (float) (clone $pendingCodQuery)->sum(DB::raw('GREATEST(0, total_amount - COALESCE(refunded_amount, 0))')));
             $pendingCodCount = (clone $pendingCodQuery)->count();
 
             $paidOnlineQuery = Order::where('payment_status', 'Paid')

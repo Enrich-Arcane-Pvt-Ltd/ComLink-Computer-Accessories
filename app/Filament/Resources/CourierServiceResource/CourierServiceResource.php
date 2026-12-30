@@ -126,6 +126,17 @@ class CourierServiceResource extends Resource
     public static function table(Table $table): Table
     {
         return $table
+            ->modifyQueryUsing(function (Builder $query) use ($table): Builder {
+                $periodData = $table->getLivewire()?->tableFilters['period'] ?? ['range' => 'all_time'];
+
+                return $query->withCount([
+                    'orders' => fn (Builder $q) => static::applyOrderPeriodScope($q, $periodData),
+                    'orders as completed_orders_count' => fn (Builder $q) => static::applyOrderPeriodScope($q->where('status', 'Delivered'), $periodData),
+                    'orders as in_progress_orders_count' => fn (Builder $q) => static::applyOrderPeriodScope($q->whereIn('status', ['Processing', 'Packaging', 'Shipping']), $periodData),
+                ])->withSum([
+                    'orders as total_orders_amount' => fn (Builder $q) => static::applyOrderPeriodScope($q->where('status', '!=', 'Cancelled'), $periodData),
+                ], 'total_amount');
+            })
             ->columns([
                 Tables\Columns\TextColumn::make('name')
                     ->label('Courier Service')
@@ -137,6 +148,7 @@ class CourierServiceResource extends Resource
                     ->placeholder('—'),
                 Tables\Columns\TextColumn::make('orders_count')
                     ->label('Assigned / Completed Orders')
+                    ->state(fn (CourierService $record): int => (int) ($record->orders_count ?? 0))
                     ->formatStateUsing(fn ($state) => (int) $state . ' Assigned')
                     ->description(fn (CourierService $record) => ((int) ($record->completed_orders_count ?? 0)) . ' Completed (Delivered)'
                         . ' • ' . ((int) ($record->in_progress_orders_count ?? 0)) . ' In Progress')
@@ -145,7 +157,8 @@ class CourierServiceResource extends Resource
                     ->sortable(),
                 Tables\Columns\TextColumn::make('total_orders_amount')
                     ->label('Order Value')
-                    ->formatStateUsing(fn ($state) => 'Rs. ' . number_format((float) ($state ?? 0), 2))
+                    ->state(fn (CourierService $record): float => (float) ($record->total_orders_amount ?? 0))
+                    ->formatStateUsing(fn ($state) => 'Rs. ' . number_format((float) $state, 2))
                     ->weight('semibold')
                     ->sortable(),
                 Tables\Columns\ToggleColumn::make('is_active')
@@ -176,15 +189,7 @@ class CourierServiceResource extends Resource
                     ])
                     ->columns(3)
                     ->columnSpan(2)
-                    ->query(function (Builder $query, array $data): Builder {
-                        return $query->withCount([
-                            'orders' => fn (Builder $q) => static::applyOrderPeriodScope($q, $data),
-                            'orders as completed_orders_count' => fn (Builder $q) => static::applyOrderPeriodScope($q->where('status', 'Delivered'), $data),
-                            'orders as in_progress_orders_count' => fn (Builder $q) => static::applyOrderPeriodScope($q->whereIn('status', ['Processing', 'Packaging', 'Shipping']), $data),
-                        ])->withSum([
-                            'orders as total_orders_amount' => fn (Builder $q) => static::applyOrderPeriodScope($q->where('status', '!=', 'Cancelled'), $data),
-                        ], 'total_amount');
-                    }),
+                    ->query(fn (Builder $query): Builder => $query),
                 Tables\Filters\SelectFilter::make('id')
                     ->label('Courier Service')
                     ->options(fn () => CourierService::orderBy('name')->pluck('name', 'id')->toArray())

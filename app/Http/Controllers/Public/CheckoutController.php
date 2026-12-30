@@ -212,7 +212,9 @@ class CheckoutController extends Controller
         }
 
         try {
-            $order = DB::transaction(function () use ($validated, $request, $paymentStatus, $paymentIntentId, $paymentMethodLabel, $codStatus, $resolvedShippingFee, $codHandlingFee, $computedTotal) {
+            $lowStockAlerts = [];
+
+            $order = DB::transaction(function () use ($validated, $request, $paymentStatus, $paymentIntentId, $paymentMethodLabel, $codStatus, $resolvedShippingFee, $codHandlingFee, $computedTotal, &$lowStockAlerts) {
                 $authUser = $request->user();
                 $isGuest = $authUser === null;
                 $nameParts = preg_split('/\s+/', trim($validated['customer_name']), 2);
@@ -334,6 +336,13 @@ class CheckoutController extends Controller
                             $currentStock = (int) ($product->quantity ?? 0);
                             $product->quantity = max(0, $currentStock - $qty);
                             $product->save();
+
+                            if ($product->quantity <= 3) {
+                                $lowStockAlerts[$product->id] = [
+                                    'name' => $product->name,
+                                    'qty' => (int) $product->quantity,
+                                ];
+                            }
                         }
                     }
 
@@ -381,6 +390,33 @@ class CheckoutController extends Controller
 
                 return $order;
             });
+
+            if (! empty($lowStockAlerts)) {
+                try {
+                    $admins = \App\Models\User::adminPanelUsers();
+                    if ($admins->isNotEmpty()) {
+                        $outCount = collect($lowStockAlerts)->where('qty', 0)->count();
+                        $summaryLines = collect($lowStockAlerts)
+                            ->take(3)
+                            ->map(fn ($a) => $a['qty'] === 0 ? "{$a['name']} (OUT OF STOCK)" : "{$a['name']} ({$a['qty']} left)")
+                            ->implode(', ');
+
+                        \Filament\Notifications\Notification::make()
+                            ->title($outCount > 0 ? 'Out of Stock Alert!' : 'Low Stock Alert')
+                            ->body($summaryLines)
+                            ->icon('heroicon-o-exclamation-triangle')
+                            ->color($outCount > 0 ? 'danger' : 'warning')
+                            ->actions([
+                                \Filament\Notifications\Actions\Action::make('stock')
+                                    ->label('Check Stock')
+                                    ->url(url('/admin/stock-count')),
+                            ])
+                            ->sendToDatabase($admins);
+                    }
+                } catch (\Throwable $stockNotifErr) {
+                    Log::warning('Low stock admin notification failed: ' . $stockNotifErr->getMessage());
+                }
+            }
 
             // Send order confirmation email with View My Order, Receipt & Tracking links
             if (! empty($order->customer_email)) {
