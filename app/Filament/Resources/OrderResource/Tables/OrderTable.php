@@ -120,7 +120,7 @@ class OrderTable
                     ->modalCancelActionLabel('Cancel')
                     ->fillForm(fn (Order $record, $livewire): array => [
                         'status' => $livewire->pendingStatus ?: ($record->status ?? 'Processing'),
-                        'courier_service_id' => $record->courier_service_id ?? CourierService::where('is_active', true)->value('id'),
+                        'courier_service_id' => $record->courier_service_id,
                         'tracking_number' => $record->tracking_number,
                     ])
                     ->form([
@@ -138,6 +138,7 @@ class OrderTable
                             ->live(),
                         Forms\Components\Select::make('courier_service_id')
                             ->label('Courier Service (Required for Shipping)')
+                            ->placeholder('Please assign a courier service')
                             ->options(fn () => CourierService::where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
                             ->searchable()
                             ->native(false)
@@ -175,12 +176,13 @@ class OrderTable
                     ->color('primary')
                     ->visible(fn (Order $record) => in_array($record->status, ['Processing', 'Packaging'], true))
                     ->fillForm(fn (Order $record): array => [
-                        'courier_service_id' => $record->courier_service_id ?? CourierService::where('is_active', true)->value('id'),
+                        'courier_service_id' => $record->courier_service_id,
                         'tracking_number' => $record->tracking_number,
                     ])
                     ->form([
                         Forms\Components\Select::make('courier_service_id')
                             ->label('Select Courier Service')
+                            ->placeholder('Please assign a courier service')
                             ->options(fn () => CourierService::where('is_active', true)->orderBy('name')->pluck('name', 'id')->all())
                             ->required()
                             ->searchable()
