@@ -790,14 +790,14 @@
                             <svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13 16V6a1 1 0 00-1-1H4a1 1 0 00-1 1v10a1 1 0 001 1h1m8-1a1 1 0 01-1 1H9m4-1V8a1 1 0 011-1h2.586a1 1 0 01.707.293l3.414 3.414a1 1 0 01.293.707V16a1 1 0 01-1 1h-1m-6-1a1 1 0 001 1h1M5 17a2 2 0 104 0m-4 0a2 2 0 114 0m6 0a2 2 0 104 0m-4 0a2 2 0 114 0"/></svg>
                             <span>Fulfillment Pipeline</span>
                         </h4>
-                        <span class="sow-insight-sub">Status of orders placed in this period</span>
+                        <span class="sow-insight-sub">Status of paid &amp; pending COD orders placed in this period</span>
                     </div>
                 </div>
 
                 <div style="display: flex; flex-direction: column; gap: 0.85rem;">
                     @foreach($fulfillmentMap as $status => $data)
                         @php
-                            $pct = $totalOrders > 0 ? round(($data['count'] / $totalOrders) * 100) : 0;
+                            $pct = ($pipelineTotalOrders ?? $totalOrders) > 0 ? round(($data['count'] / ($pipelineTotalOrders ?? $totalOrders)) * 100) : 0;
                         @endphp
                         <div class="sow-pipe-row">
                             <div class="sow-pipe-meta">
@@ -807,6 +807,9 @@
                                 </span>
                                 <span style="font-weight: 700; color: var(--sow-text-primary);">
                                     {{ $data['count'] }} {{ $data['count'] === 1 ? 'order' : 'orders' }}
+                                    @if(($data['pending_cod'] ?? 0) > 0)
+                                        <span style="color: #fbbf24; font-weight: 600; font-size: 0.72rem; margin-left: 4px;">({{ $data['pending_cod'] }} pending COD)</span>
+                                    @endif
                                     <span style="color: var(--sow-text-muted); font-weight: normal; margin-left: 4px;">(Rs. {{ number_format($data['total'], 2) }})</span>
                                 </span>
                             </div>
