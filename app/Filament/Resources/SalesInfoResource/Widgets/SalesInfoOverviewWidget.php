@@ -166,22 +166,35 @@ class SalesInfoOverviewWidget extends Widget
                 ->count('product_name');
         }
 
-        // Fulfillment Breakdown
+        // Fulfillment Breakdown (Paid orders + Pending COD orders, excluding Cancelled)
         $fulfillmentMap = [
-            'Processing' => ['count' => 0, 'total' => 0.0, 'color' => '#38bdf8', 'bg' => 'rgba(56, 189, 248, 0.12)'],
-            'Packaging'  => ['count' => 0, 'total' => 0.0, 'color' => '#fbbf24', 'bg' => 'rgba(251, 191, 36, 0.12)'],
-            'Shipping'   => ['count' => 0, 'total' => 0.0, 'color' => '#818cf8', 'bg' => 'rgba(129, 140, 248, 0.12)'],
-            'Delivered'  => ['count' => 0, 'total' => 0.0, 'color' => '#34d399', 'bg' => 'rgba(52, 211, 153, 0.12)'],
+            'Processing' => ['count' => 0, 'pending_cod' => 0, 'total' => 0.0, 'color' => '#38bdf8', 'bg' => 'rgba(56, 189, 248, 0.12)'],
+            'Packaging'  => ['count' => 0, 'pending_cod' => 0, 'total' => 0.0, 'color' => '#fbbf24', 'bg' => 'rgba(251, 191, 36, 0.12)'],
+            'Shipping'   => ['count' => 0, 'pending_cod' => 0, 'total' => 0.0, 'color' => '#818cf8', 'bg' => 'rgba(129, 140, 248, 0.12)'],
+            'Delivered'  => ['count' => 0, 'pending_cod' => 0, 'total' => 0.0, 'color' => '#34d399', 'bg' => 'rgba(52, 211, 153, 0.12)'],
         ];
 
-        foreach ($orders as $o) {
+        $pipelineOrders = Order::whereBetween('created_at', [$from, $to])
+            ->where('status', '!=', 'Cancelled')
+            ->where(function ($q) {
+                $q->where('payment_status', 'Paid')
+                    ->orWhere('payment_method', 'like', '%Cash on Delivery%')
+                    ->orWhere('payment_method', 'COD');
+            })
+            ->get(['status', 'total_amount', 'payment_status', 'payment_method']);
+
+        foreach ($pipelineOrders as $o) {
             $status = ucfirst(strtolower((string) $o->status));
             if (! isset($fulfillmentMap[$status])) {
                 $status = 'Processing';
             }
             $fulfillmentMap[$status]['count']++;
+            if ($o->payment_status !== 'Paid' && $o->isCod()) {
+                $fulfillmentMap[$status]['pending_cod']++;
+            }
             $fulfillmentMap[$status]['total'] += (float) $o->total_amount;
         }
+        $pipelineTotalOrders = $pipelineOrders->count();
 
         // Top Selling Products
         $topProducts = collect();
@@ -276,6 +289,7 @@ class SalesInfoOverviewWidget extends Widget
             'totalUnits' => $totalUnits,
             'distinctProductsCount' => $distinctProductsCount,
             'fulfillmentMap' => $fulfillmentMap,
+            'pipelineTotalOrders' => $pipelineTotalOrders,
             'topProducts' => $topProducts,
             'chartBars' => $chartBars,
         ];
