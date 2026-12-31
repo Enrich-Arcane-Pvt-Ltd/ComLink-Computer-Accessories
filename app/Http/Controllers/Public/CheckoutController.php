@@ -263,8 +263,8 @@ class CheckoutController extends Controller
                     'payment_status' => $paymentStatus,
                     'cod_status' => $codStatus,
                     'stripe_payment_intent_id' => $paymentIntentId,
-                    'courier_name' => 'Pronto Courier Service',
-                    'tracking_number' => 'PRN-'.strtoupper(substr(uniqid(), -6)),
+                    'courier_name' => null,
+                    'tracking_number' => null,
                 ]);
 
                 foreach ($validated['items'] as $item) {
