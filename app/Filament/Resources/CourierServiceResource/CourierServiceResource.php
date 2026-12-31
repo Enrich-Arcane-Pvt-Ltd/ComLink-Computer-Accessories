@@ -93,6 +93,10 @@ class CourierServiceResource extends Resource
                         ->state(fn (CourierService $record) => $record->orders()->whereIn('status', ['Processing', 'Packaging', 'Shipping'])->count())
                         ->badge()
                         ->color('warning'),
+                    Infolists\Components\TextEntry::make('notes')
+                        ->label('Notes')
+                        ->placeholder('—')
+                        ->columnSpanFull(),
                 ])->columns(4),
         ]);
     }
